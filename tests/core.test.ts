@@ -8,6 +8,8 @@ import { StudentClassroomClient } from '../src/core/student-client';
 import { TeacherClassroomServer } from '../src/core/teacher-server';
 import {
   DEFAULT_PROCESS_POLICY,
+  PUBLIC_IPV4_BLOCK_RANGES,
+  buildLanProxyOverride,
   evaluateProcessPolicy,
 } from '../src/core/win-control';
 import {
@@ -115,6 +117,34 @@ test('Auto seat number detection from lab hostname or LAN IP', () => {
   assert.equal(detectSeatNoFromHostOrIp('LAB2-PC25', ['192.168.1.50']), '25');
   assert.equal(detectSeatNoFromHostOrIp('DESKTOP-ABCDEF', ['192.168.1.109']), '109');
   assert.equal(detectSeatNoFromHostOrIp('DESKTOP-ABCDEF', ['127.0.0.1']), '01');
+});
+
+test('Public IPv4 block ranges exclude all private LAN/loopback IPs and proxy override preserves LAN', () => {
+  const ipToNum = (ip: string) =>
+    ip.split('.').reduce((acc, oct) => (acc << 8) + Number(oct), 0) >>> 0;
+  const ranges = PUBLIC_IPV4_BLOCK_RANGES.split(',').map((r) => {
+    const [a, b] = r.split('-');
+    return [ipToNum(a), ipToNum(b)] as const;
+  });
+  const isBlocked = (ip: string) => {
+    const n = ipToNum(ip);
+    return ranges.some(([lo, hi]) => n >= lo && n <= hi);
+  };
+
+  // Must NEVER block LAN / loopback / APIPA
+  for (const lanIp of ['127.0.0.1', '10.0.0.1', '172.16.0.5', '172.31.255.254', '192.168.1.10', '169.254.1.2']) {
+    assert.equal(isBlocked(lanIp), false, `LAN IP ${lanIp} must not be blocked`);
+  }
+  // Must block public internet IPs
+  for (const pubIp of ['8.8.8.8', '114.114.114.114', '223.5.5.5', '1.1.1.1']) {
+    assert.equal(isBlocked(pubIp), true, `Public IP ${pubIp} should be blocked`);
+  }
+
+  const override = buildLanProxyOverride(['*.edu.cn', 'https://oj.school.cn/problems']);
+  assert.ok(override.includes('192.168.*'));
+  assert.ok(override.includes('*.edu.cn'));
+  assert.ok(override.includes('oj.school.cn'));
+  assert.ok(override.endsWith('<local>'));
 });
 
 test('End-to-end classroom flow: discovery, register, lock, broadcast, demo relay, files, homework, quiz', async () => {
@@ -314,6 +344,26 @@ test('End-to-end classroom flow: discovery, register, lock, broadcast, demo rela
     assert.ok(csv.startsWith('\uFEFF'));
     assert.ok(csv.includes('林知行'));
     assert.ok(csv.includes('10:20:30:40:50:60'));
+
+    // 11. Internet block control (global + per-student + auto-restore on disconnect)
+    teacher.setInternetControl({
+      blocked: true,
+      blockBrowsers: true,
+      allowedDomains: ['oj.school.cn'],
+    });
+    await waitFor(() => stu1.getSnapshot().internetBlocked && stu2.getSnapshot().internetBlocked);
+    stu1.reportInternetStatus(true, 'firewall');
+    await waitFor(
+      () =>
+        teacher.getSnapshot().students.find((s) => s.studentId === 's1')?.internetBlockMethod ===
+        'firewall',
+    );
+    teacher.setInternetControl({ blocked: false, targetStudentIds: ['s2'] });
+    await waitFor(() => !stu2.getSnapshot().internetBlocked && stu1.getSnapshot().internetBlocked);
+
+    // Safety guardrail: disconnecting student client automatically clears local internet block
+    stu1.disconnect();
+    assert.equal(stu1.getSnapshot().internetBlocked, false);
   } finally {
     await stu1.stop();
     await stu2.stop();

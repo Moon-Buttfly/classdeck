@@ -519,6 +519,7 @@
       <div class="topbar-actions">
         <button class="btn-primary" id="btnQuickBroadcast">开始屏幕广播</button>
         <button class="btn-danger" id="btnQuickLock">全员黑屏肃静</button>
+        <button class="btn-amber" id="btnQuickNetBlock">全员禁止上网</button>
         <button id="btnQuickFile">下发课件</button>
         <button id="btnQuickRoll">随机点名</button>
       </div>
@@ -573,6 +574,8 @@
             <span id="selStatus" style="font-size: 12.5px; color: var(--text-secondary)">未选中学生</span>
             <button class="btn-sm" id="btnLockSelected" disabled>锁定所选</button>
             <button class="btn-sm" id="btnUnlockSelected" disabled>解锁所选</button>
+            <button class="btn-sm" id="btnBlockNetSelected" disabled>禁所选上网</button>
+            <button class="btn-sm" id="btnAllowNetSelected" disabled>恢复所选上网</button>
             <button class="btn-sm" id="btnExportReport">导出考勤与成绩(CSV)</button>
           </div>
           <div class="toolbar-group">
@@ -867,6 +870,24 @@
             </div>
             <div class="card-body">
               <div class="panel" style="padding:10px;background:var(--bg-canvas);display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <strong style="font-size:12.5px">一键禁止学生上网（仅断外网，不断教师机局域网）</strong>
+                  <span class="badge badge-muted" id="netControlBadge">正常上网</span>
+                </div>
+                <label style="font-size:12px;display:flex;align-items:center;gap:6px">
+                  <input type="checkbox" id="chkBlockBrowsers" checked /> 禁网时同时限制常见浏览器（防止普通账号改代理绕过）
+                </label>
+                <div class="field">
+                  <label>放行白名单域名（可选，逗号分隔，如 *.edu.cn,oj.school.cn）</label>
+                  <input id="inpAllowedDomains" placeholder="留空则管理员模式走防火墙断全部外网" />
+                </div>
+                <div class="toolbar-group">
+                  <button class="btn-amber btn-sm" id="btnNetBlockAll">全员禁止上网</button>
+                  <button class="btn-success btn-sm" id="btnNetAllowAll">恢复全员上网</button>
+                </div>
+              </div>
+
+              <div class="panel" style="padding:10px;background:var(--bg-canvas);display:flex;flex-direction:column;gap:8px">
                 <strong style="font-size:12.5px">在线学生机批量电源管控（需二次确认）</strong>
                 <div class="toolbar-group">
                   <span style="font-size:12px;color:var(--text-secondary)">倒计时(秒):</span>
@@ -994,6 +1015,7 @@
           <div class="drawer-actions">
             <button class="btn-primary btn-sm" id="btnDrawerDemo">全班示范该生屏幕</button>
             <button class="btn-danger btn-sm" id="btnDrawerLock">单独锁屏</button>
+            <button class="btn-amber btn-sm" id="btnDrawerNet">单独禁止上网</button>
             <button class="btn-amber btn-sm" id="btnDrawerAckHand">回应举手</button>
             <button class="btn-sm" id="btnDrawerSendFile">单独下发文件</button>
             <button class="btn-sm" id="btnDrawerRestart">远程重启该机</button>

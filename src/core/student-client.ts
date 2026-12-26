@@ -68,6 +68,9 @@ export class StudentClassroomClient extends EventEmitter {
   private locked = false;
   private lockMessage = '';
   private unlockCodeHash = '';
+  private internetBlocked = false;
+  private internetBlockBrowsers = true;
+  private internetAllowedDomains: string[] = [];
   private broadcasting = false;
   private broadcastMode: BroadcastMode = 'fullscreen';
   private broadcastSourceLabel = '';
@@ -194,8 +197,9 @@ export class StudentClassroomClient extends EventEmitter {
       this.ws = null;
     }
     this.connected = false;
-    // Safety guardrail: unlock screen when disconnected intentionally
+    // Safety guardrail: unlock screen and restore internet when disconnected intentionally
     this.setLocalLock(false, '');
+    this.setLocalInternet(false, false, []);
     this.setLocalBroadcast(false, 'fullscreen', '');
     this.emitState();
   }
@@ -218,6 +222,9 @@ export class StudentClassroomClient extends EventEmitter {
       teacherName: this.teacherName,
       locked: this.locked,
       lockMessage: this.lockMessage,
+      internetBlocked: this.internetBlocked,
+      internetBlockBrowsers: this.internetBlockBrowsers,
+      internetAllowedDomains: [...this.internetAllowedDomains],
       broadcasting: this.broadcasting,
       broadcastMode: this.broadcastMode,
       broadcastSourceLabel: this.broadcastSourceLabel,
@@ -251,6 +258,17 @@ export class StudentClassroomClient extends EventEmitter {
         actionTaken: input.actionTaken,
         ts: Date.now(),
       },
+    });
+  }
+
+  reportInternetStatus(
+    blocked: boolean,
+    method: 'firewall' | 'proxy' | 'none',
+    error?: string,
+  ): void {
+    this.sendJson({
+      type: 'student:internet_status',
+      payload: { blocked, method, error },
     });
   }
 
@@ -420,9 +438,10 @@ export class StudentClassroomClient extends EventEmitter {
       this.connected = false;
       this.stopHeartbeat();
       if (wasConnected) {
-        // Auto-release broadcast & lock on unexpected server drop so students are never stranded
+        // Auto-release broadcast, lock & internet restriction on unexpected server drop so students are never stranded
         this.setLocalBroadcast(false, 'fullscreen', '');
         this.setLocalLock(false, '');
+        this.setLocalInternet(false, false, []);
       }
       this.emitState();
       if (!this.manualDisconnect) {
@@ -458,6 +477,11 @@ export class StudentClassroomClient extends EventEmitter {
           this.processPolicy = msg.payload.processPolicy;
           this.emit('policy-updated', this.processPolicy);
         }
+        this.setLocalInternet(
+          Boolean(msg.payload.internetBlocked),
+          Boolean(msg.payload.internetBlockBrowsers),
+          msg.payload.internetAllowedDomains || [],
+        );
         this.emitState();
         break;
       case 'teacher:lock':
@@ -559,6 +583,24 @@ export class StudentClassroomClient extends EventEmitter {
         this.emitState();
         break;
       }
+      case 'teacher:internet_control': {
+        this.setLocalInternet(
+          Boolean(msg.payload.blocked),
+          Boolean(msg.payload.blockBrowsers),
+          msg.payload.allowedDomains || [],
+        );
+        this.messages.push({
+          id: generateId('m'),
+          from: '网络管控',
+          text: msg.payload.blocked
+            ? '教师已开启禁止访问外网（局域网交作业与课堂教学正常）'
+            : '教师已恢复正常上网权限',
+          urgent: msg.payload.blocked,
+          ts: Date.now(),
+        });
+        this.emitState();
+        break;
+      }
     }
   }
 
@@ -623,6 +665,29 @@ export class StudentClassroomClient extends EventEmitter {
     this.lockMessage = message;
     if (changed) {
       this.emit('lock-changed', { locked, message });
+    }
+  }
+
+  private setLocalInternet(
+    blocked: boolean,
+    blockBrowsers: boolean,
+    allowedDomains: string[],
+  ): void {
+    const domainsChanged =
+      allowedDomains.join(',') !== this.internetAllowedDomains.join(',');
+    const changed =
+      this.internetBlocked !== blocked ||
+      this.internetBlockBrowsers !== blockBrowsers ||
+      domainsChanged;
+    this.internetBlocked = blocked;
+    this.internetBlockBrowsers = blockBrowsers;
+    this.internetAllowedDomains = [...allowedDomains];
+    if (changed) {
+      this.emit('internet-control-changed', {
+        blocked,
+        blockBrowsers,
+        allowedDomains: [...allowedDomains],
+      });
     }
   }
 

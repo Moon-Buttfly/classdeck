@@ -115,6 +115,8 @@ export interface StudentRecord extends StudentProfile {
   lastSeenAt: number;
   online: boolean;
   locked: boolean;
+  internetBlocked: boolean;
+  internetBlockMethod: 'firewall' | 'proxy' | 'none';
   handRaised: boolean;
   handNote: string;
   activeWindowTitle: string;
@@ -228,6 +230,14 @@ export type StudentToTeacherMessage =
         actionTaken: 'warned' | 'killed';
         ts: number;
       };
+    }
+  | {
+      type: 'student:internet_status';
+      payload: {
+        blocked: boolean;
+        method: 'firewall' | 'proxy' | 'none';
+        error?: string;
+      };
     };
 
 export type TeacherToStudentMessage =
@@ -248,6 +258,9 @@ export type TeacherToStudentMessage =
         activeQuiz: QuizDefinition | null;
         materials: MaterialItem[];
         processPolicy: ProcessPolicy;
+        internetBlocked: boolean;
+        internetBlockBrowsers: boolean;
+        internetAllowedDomains: string[];
       };
     }
   | {
@@ -325,6 +338,14 @@ export type TeacherToStudentMessage =
         action: PowerActionType;
         delaySeconds: number;
         reason?: string;
+      };
+    }
+  | {
+      type: 'teacher:internet_control';
+      payload: {
+        blocked: boolean;
+        blockBrowsers: boolean;
+        allowedDomains: string[];
       };
     };
 

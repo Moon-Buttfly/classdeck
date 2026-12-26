@@ -67,6 +67,21 @@ export async function createTeacherApp(options: { port?: number } = {}): Promise
         return true;
       },
     );
+    ipcMain.handle(
+      'teacher:set-internet-control',
+      (
+        _e,
+        args: {
+          blocked: boolean;
+          blockBrowsers?: boolean;
+          allowedDomains?: string[];
+          targetStudentIds?: string[];
+        },
+      ) => {
+        server.setInternetControl(args);
+        return true;
+      },
+    );
     ipcMain.handle('teacher:get-capture-sources', async () => {
       const sources = await desktopCapturer.getSources({
         types: ['screen', 'window'],

@@ -11,6 +11,8 @@
     macAddress?: string;
     online: boolean;
     locked: boolean;
+    internetBlocked?: boolean;
+    internetBlockMethod?: string;
     handRaised: boolean;
     handNote: string;
     submissionCount: number;
@@ -230,6 +232,31 @@
     showToast(nextLocked ? '已开启全员黑屏肃静' : '已解除全员锁屏');
   });
 
+  function readInternetControlOpts() {
+    const blockBrowsers = $<HTMLInputElement>('chkBlockBrowsers').checked;
+    const allowedDomains = $<HTMLInputElement>('inpAllowedDomains')
+      .value.split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return { blockBrowsers, allowedDomains };
+  }
+
+  $('btnQuickNetBlock').addEventListener('click', async () => {
+    const nextBlocked = !state?.globalInternetBlocked;
+    await api.setInternetControl({ blocked: nextBlocked, ...readInternetControlOpts() });
+    showToast(nextBlocked ? '已开启全员禁止上网（局域网教学正常）' : '已恢复全员正常上网');
+  });
+
+  $('btnNetBlockAll').addEventListener('click', async () => {
+    await api.setInternetControl({ blocked: true, ...readInternetControlOpts() });
+    showToast('已开启全员禁止上网');
+  });
+
+  $('btnNetAllowAll').addEventListener('click', async () => {
+    await api.setInternetControl({ blocked: false, ...readInternetControlOpts() });
+    showToast('已恢复全员正常上网');
+  });
+
   $('btnQuickFile').addEventListener('click', async () => {
     const items = await api.pickAndDistributeFile(false);
     if (items?.length) showToast(`已下发 ${items.length} 个课件文件`);
@@ -274,6 +301,26 @@
     if (!selectedIds.size) return;
     await api.setLock(false, '', Array.from(selectedIds));
     showToast(`已解锁选中的 ${selectedIds.size} 台学生机`);
+  });
+
+  $('btnBlockNetSelected').addEventListener('click', async () => {
+    if (!selectedIds.size) return;
+    await api.setInternetControl({
+      blocked: true,
+      targetStudentIds: Array.from(selectedIds),
+      ...readInternetControlOpts(),
+    });
+    showToast(`已禁止选中的 ${selectedIds.size} 台学生机访问外网`);
+  });
+
+  $('btnAllowNetSelected').addEventListener('click', async () => {
+    if (!selectedIds.size) return;
+    await api.setInternetControl({
+      blocked: false,
+      targetStudentIds: Array.from(selectedIds),
+      ...readInternetControlOpts(),
+    });
+    showToast(`已恢复选中的 ${selectedIds.size} 台学生机上网`);
   });
 
   $('filterSelect').addEventListener('change', () => renderWall());
@@ -323,6 +370,19 @@
     const stu = (state.students as StudentItem[]).find((s) => s.studentId === focusedStudentId);
     if (!stu) return;
     await api.setLock(!stu.locked, $<HTMLInputElement>('lockMsgInput').value.trim(), [stu.studentId]);
+  });
+
+  $('btnDrawerNet').addEventListener('click', async () => {
+    if (!focusedStudentId || !state) return;
+    const stu = (state.students as StudentItem[]).find((s) => s.studentId === focusedStudentId);
+    if (!stu) return;
+    const next = !stu.internetBlocked;
+    await api.setInternetControl({
+      blocked: next,
+      targetStudentIds: [stu.studentId],
+      ...readInternetControlOpts(),
+    });
+    showToast(next ? `已禁止 ${stu.name} 访问外网` : `已恢复 ${stu.name} 上网`);
   });
 
   $('btnDrawerAckHand').addEventListener('click', async () => {
@@ -612,6 +672,14 @@
     quickLock.textContent = state.globalLocked ? '解除全员肃静' : '全员黑屏肃静';
     quickLock.className = state.globalLocked ? 'btn-success' : 'btn-danger';
 
+    const quickNet = $('btnQuickNetBlock');
+    quickNet.textContent = state.globalInternetBlocked ? '恢复全员上网' : '全员禁止上网';
+    quickNet.className = state.globalInternetBlocked ? 'btn-success' : 'btn-amber';
+
+    const netBadge = $('netControlBadge');
+    netBadge.textContent = state.globalInternetBlocked ? '全员已禁外网' : '正常上网';
+    netBadge.className = state.globalInternetBlocked ? 'badge badge-red' : 'badge badge-green';
+
     // Sync settings inputs only if not focused
     const setRoom = $<HTMLInputElement>('setRoomName');
     if (document.activeElement !== setRoom) setRoom.value = state.address.roomName;
@@ -648,6 +716,8 @@
       : '未选中学生';
     $<HTMLButtonElement>('btnLockSelected').disabled = selectedIds.size === 0;
     $<HTMLButtonElement>('btnUnlockSelected').disabled = selectedIds.size === 0;
+    $<HTMLButtonElement>('btnBlockNetSelected').disabled = selectedIds.size === 0;
+    $<HTMLButtonElement>('btnAllowNetSelected').disabled = selectedIds.size === 0;
 
     const grid = $('studentGrid');
     $('wallEmpty').style.display = students.length === 0 ? 'block' : 'none';
@@ -661,6 +731,7 @@
       const thumbUrl = thumbs.get(s.studentId);
       const tags: string[] = [];
       if (s.locked) tags.push('<span class="badge badge-red">已肃静</span>');
+      if (s.internetBlocked) tags.push('<span class="badge badge-red">已断网</span>');
       if (s.handRaised) tags.push('<span class="badge badge-amber">举手</span>');
       if ((s.alertCount || 0) > 0) tags.push(`<span class="badge badge-red">违规×${s.alertCount}</span>`);
       if (state.presenterStudentId === s.studentId && state.broadcasting) {
@@ -722,7 +793,7 @@
     }
 
     $('drawerMeta').innerHTML = `
-      <span class="kv-label">状态</span><span>${stu.online ? '在线' : '离线'}${stu.locked ? ' · 已锁屏' : ''}</span>
+      <span class="kv-label">状态</span><span>${stu.online ? '在线' : '离线'}${stu.locked ? ' · 已锁屏' : ''}${stu.internetBlocked ? ` · 已断外网(${stu.internetBlockMethod === 'firewall' ? '防火墙' : stu.internetBlockMethod === 'proxy' ? '代理' : '已下发'})` : ''}</span>
       <span class="kv-label">班级</span><span>${escapeHtml(stu.className)}</span>
       <span class="kv-label">主机 / IP</span><span class="mono">${escapeHtml(stu.hostname)} (${escapeHtml(stu.ip)})</span>
       ${stu.macAddress ? `<span class="kv-label">MAC 地址</span><span class="mono">${escapeHtml(stu.macAddress)}</span>` : ''}
@@ -732,6 +803,7 @@
     `;
 
     $('btnDrawerLock').textContent = stu.locked ? '解除单独锁屏' : '单独锁屏';
+    $('btnDrawerNet').textContent = stu.internetBlocked ? '恢复该生上网' : '单独禁止上网';
     $('btnDrawerDemo').textContent =
       state.broadcasting && state.presenterStudentId === stu.studentId
         ? '停止示范广播'

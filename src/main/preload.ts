@@ -12,6 +12,12 @@ const api = {
       ipcRenderer.invoke('teacher:update-settings', patch),
     setLock: (locked: boolean, message?: string, targetStudentIds?: string[]) =>
       ipcRenderer.invoke('teacher:set-lock', { locked, message, targetStudentIds }),
+    setInternetControl: (args: {
+      blocked: boolean;
+      blockBrowsers?: boolean;
+      allowedDomains?: string[];
+      targetStudentIds?: string[];
+    }) => ipcRenderer.invoke('teacher:set-internet-control', args),
     getCaptureSources: () => ipcRenderer.invoke('teacher:get-capture-sources'),
     startBroadcast: (options: Record<string, unknown>) =>
       ipcRenderer.invoke('teacher:start-broadcast', options),

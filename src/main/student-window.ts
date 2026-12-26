@@ -11,10 +11,12 @@ import {
 } from 'electron';
 import { StudentClassroomClient } from '../core/student-client';
 import {
+  COMMON_BROWSER_PROCESSES,
   evaluateProcessPolicy,
   executeWindowsPowerAction,
   inspectWindowsProcesses,
   killWindowsProcess,
+  setWindowsInternetBlocked,
 } from '../core/win-control';
 import { BroadcastMode, PowerActionType, ProcessPolicy } from '../shared/protocol';
 
@@ -65,11 +67,29 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
   let broadcastWin: BrowserWindow | null = null;
   let allowLockClose = false;
   let policyPollTimer: NodeJS.Timeout | null = null;
+  let internetBlockedActive = false;
+  let internetBlockBrowsersActive = false;
   const lastAlertSentAt = new Map<string, number>();
 
   const runPolicyCheckOnce = async (policy: ProcessPolicy) => {
-    if (!policy.enabled) return;
+    const needBrowserBlock = internetBlockedActive && internetBlockBrowsersActive;
+    if (!policy.enabled && !needBrowserBlock) return;
     const running = await inspectWindowsProcesses();
+
+    if (needBrowserBlock) {
+      const browserPolicy: ProcessPolicy = {
+        enabled: true,
+        mode: 'kill',
+        blockedProcesses: COMMON_BROWSER_PROCESSES,
+        blockedWindowKeywords: [],
+      };
+      const browserHits = evaluateProcessPolicy(browserPolicy, running);
+      for (const hit of browserHits) {
+        await killWindowsProcess(hit.processName);
+      }
+    }
+
+    if (!policy.enabled) return;
     const violations = evaluateProcessPolicy(policy, running);
     const now = Date.now();
 
@@ -105,11 +125,11 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
       clearInterval(policyPollTimer);
       policyPollTimer = null;
     }
-    if (policy.enabled) {
+    if (policy.enabled || (internetBlockedActive && internetBlockBrowsersActive)) {
       void runPolicyCheckOnce(policy);
       policyPollTimer = setInterval(() => {
         void runPolicyCheckOnce(client.getSnapshot().processPolicy);
-      }, 4500);
+      }, 4000);
     }
   };
 
@@ -288,6 +308,35 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
   });
 
   client.on(
+    'internet-control-changed',
+    async ({
+      blocked,
+      blockBrowsers,
+      allowedDomains,
+    }: {
+      blocked: boolean;
+      blockBrowsers: boolean;
+      allowedDomains: string[];
+    }) => {
+      internetBlockedActive = blocked;
+      internetBlockBrowsersActive = blockBrowsers;
+      syncPolicyPoller(client.getSnapshot().processPolicy);
+
+      const res = await setWindowsInternetBlocked(blocked, allowedDomains);
+      client.reportInternetStatus(blocked && res.ok, res.method);
+
+      if (Notification.isSupported()) {
+        new Notification({
+          title: blocked ? '教师已开启禁止访问外网' : '教师已恢复正常上网',
+          body: blocked
+            ? '外网访问已暂时关闭，局域网课堂教学与交作业正常可用'
+            : '当前已恢复正常网络连接',
+        }).show();
+      }
+    },
+  );
+
+  client.on(
     'power-action',
     ({
       action,
@@ -425,6 +474,10 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
     if (policyPollTimer) {
       clearInterval(policyPollTimer);
       policyPollTimer = null;
+    }
+    if (internetBlockedActive) {
+      internetBlockedActive = false;
+      void setWindowsInternetBlocked(false);
     }
     openOrUpdateLockWindow(false, '');
     openOrUpdateBroadcastWindow(false, 'fullscreen', '');

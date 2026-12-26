@@ -97,6 +97,9 @@ export class TeacherClassroomServer extends EventEmitter {
 
   private globalLocked = false;
   private globalLockMessage = '请暂停操作，抬头看大屏听讲';
+  private globalInternetBlocked = false;
+  private internetBlockBrowsers = true;
+  private internetAllowedDomains: string[] = [];
   private broadcasting = false;
   private broadcastMode: BroadcastMode = 'fullscreen';
   private broadcastSourceLabel = '教师主屏幕';
@@ -298,6 +301,9 @@ export class TeacherClassroomServer extends EventEmitter {
       address: this.getAddressInfo(),
       globalLocked: this.globalLocked,
       globalLockMessage: this.globalLockMessage,
+      globalInternetBlocked: this.globalInternetBlocked,
+      internetBlockBrowsers: this.internetBlockBrowsers,
+      internetAllowedDomains: [...this.internetAllowedDomains],
       broadcasting: this.broadcasting,
       broadcastMode: this.broadcastMode,
       broadcastSourceLabel: this.broadcastSourceLabel,
@@ -597,6 +603,60 @@ export class TeacherClassroomServer extends EventEmitter {
         });
       }
       this.addSystemLog(`${locked ? '锁定' : '解锁'}了 ${targetStudentIds.length} 台学生机`);
+    }
+    this.emitState();
+  }
+
+  setInternetControl(options: {
+    blocked: boolean;
+    blockBrowsers?: boolean;
+    allowedDomains?: string[];
+    targetStudentIds?: string[];
+  }): void {
+    if (options.blockBrowsers !== undefined) {
+      this.internetBlockBrowsers = Boolean(options.blockBrowsers);
+    }
+    if (Array.isArray(options.allowedDomains)) {
+      this.internetAllowedDomains = Array.from(
+        new Set(options.allowedDomains.map((d) => d.trim()).filter(Boolean)),
+      );
+    }
+
+    const msg: TeacherToStudentMessage = {
+      type: 'teacher:internet_control',
+      payload: {
+        blocked: options.blocked,
+        blockBrowsers: this.internetBlockBrowsers,
+        allowedDomains: [...this.internetAllowedDomains],
+      },
+    };
+
+    if (!options.targetStudentIds || options.targetStudentIds.length === 0) {
+      this.globalInternetBlocked = options.blocked;
+      for (const s of this.students.values()) {
+        if (s.online) {
+          s.internetBlocked = options.blocked;
+          if (!options.blocked) s.internetBlockMethod = 'none';
+        }
+      }
+      this.broadcastJson(msg);
+      this.addSystemLog(
+        options.blocked
+          ? `已开启全员禁止上网（保留局域网通信${this.internetBlockBrowsers ? '，同时限制浏览器' : ''}）`
+          : '已恢复全员正常上网',
+      );
+    } else {
+      for (const id of options.targetStudentIds) {
+        const s = this.students.get(id);
+        if (s) {
+          s.internetBlocked = options.blocked;
+          if (!options.blocked) s.internetBlockMethod = 'none';
+        }
+        this.sendJsonToStudent(id, msg);
+      }
+      this.addSystemLog(
+        `${options.blocked ? '已禁止' : '已恢复'} ${options.targetStudentIds.length} 台学生机访问外网`,
+      );
     }
     this.emitState();
   }
@@ -969,6 +1029,8 @@ export class TeacherClassroomServer extends EventEmitter {
           lastSeenAt: Date.now(),
           online: true,
           locked: this.globalLocked,
+          internetBlocked: this.globalInternetBlocked,
+          internetBlockMethod: 'none',
           handRaised: prev?.handRaised ?? false,
           handNote: prev?.handNote ?? '',
           activeWindowTitle: prev?.activeWindowTitle ?? '',
@@ -1010,6 +1072,9 @@ export class TeacherClassroomServer extends EventEmitter {
             activeQuiz: this.activeQuiz?.active ? this.activeQuiz : null,
             materials: Array.from(this.materialFiles.values()).map((m) => m.item),
             processPolicy: this.processPolicy,
+            internetBlocked: record.internetBlocked,
+            internetBlockBrowsers: this.internetBlockBrowsers,
+            internetAllowedDomains: [...this.internetAllowedDomains],
           },
         });
         this.addSystemLog(`学生上线：${record.seatNo}号 ${record.name} (${remoteIp})`);
@@ -1091,6 +1156,12 @@ export class TeacherClassroomServer extends EventEmitter {
           this.addSystemLog(
             `⚠ 违规检测：${student.seatNo}号 ${student.name} 打开 ${detail}（${actionTaken === 'killed' ? '已自动结束' : '已警告'}）`,
           );
+          this.emitState();
+          break;
+        }
+        case 'student:internet_status': {
+          student.internetBlocked = Boolean(parsed.payload.blocked);
+          student.internetBlockMethod = parsed.payload.method || 'none';
           this.emitState();
           break;
         }
