@@ -9,6 +9,8 @@ import {
   ChatLogEntry,
   DEFAULT_DISCOVERY_PORT,
   DEFAULT_SERVER_PORT,
+  ExamCollectStudentStatus,
+  ExamConfig,
   MaterialItem,
   PolicyAlertRecord,
   PowerActionType,
@@ -91,6 +93,10 @@ export class TeacherClassroomServer extends EventEmitter {
   private readonly licenseManager: LicenseManager;
   private roster: RosterEntry[] = [];
   private brandLabel = '';
+  private activeExam: ExamConfig | null = null;
+  private examTimer: NodeJS.Timeout | null = null;
+  private examWarnTimer: NodeJS.Timeout | null = null;
+  private readonly examStatuses = new Map<string, ExamCollectStudentStatus>();
   private readonly quizResponses = new Map<
     string,
     Map<string, { answers: string[]; submittedAt: number }>
@@ -288,6 +294,7 @@ export class TeacherClassroomServer extends EventEmitter {
   }
 
   async stop(): Promise<void> {
+    this.clearExamTimers();
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -354,7 +361,157 @@ export class TeacherClassroomServer extends EventEmitter {
       license: this.licenseManager.getStatus(),
       brandLabel: this.brandLabel,
       rosterAudit: this.getRosterAudit(),
+      activeExam: this.activeExam ? { ...this.activeExam, extensions: [...this.activeExam.extensions] } : null,
+      examStatuses: Array.from(this.examStatuses.values()).sort((a, b) =>
+        a.seatNo.localeCompare(b.seatNo, 'zh-CN', { numeric: true }),
+      ),
     };
+  }
+
+  private clearExamTimers(): void {
+    if (this.examTimer) {
+      clearTimeout(this.examTimer);
+      this.examTimer = null;
+    }
+    if (this.examWarnTimer) {
+      clearTimeout(this.examWarnTimer);
+      this.examWarnTimer = null;
+    }
+  }
+
+  startExamMode(input: {
+    title: string;
+    durationMinutes: number;
+    blockInternet?: boolean;
+    enforceBlacklist?: boolean;
+    folderName?: string;
+    extensions?: string[];
+  }): { ok: boolean; exam?: ExamConfig; error?: string } {
+    if (!this.licenseManager.hasFeature('exam_mode')) {
+      return { ok: false, error: '上机考试防作弊与自动收卷为专业版 (Pro) 功能，请先激活授权' };
+    }
+    const cleanTitle = (input.title || '').trim() || '信息科技上机考试';
+    const duration = Math.max(1, Math.min(240, Math.round(Number(input.durationMinutes) || 30)));
+    const now = Date.now();
+    const endsAt = now + duration * 60 * 1000;
+    const folderName = sanitizeFileName(input.folderName?.trim() || '考试作答', '考试作答');
+    const extensions =
+      Array.isArray(input.extensions) && input.extensions.length > 0
+        ? input.extensions.map((e) => (e.startsWith('.') ? e.toLowerCase() : `.${e.toLowerCase()}`))
+        : ['.py', '.sb3', '.html', '.css', '.js', '.docx', '.xlsx', '.pptx', '.txt', '.zip', '.png', '.jpg'];
+
+    this.clearExamTimers();
+    const exam: ExamConfig = {
+      examId: generateId('exam'),
+      title: cleanTitle,
+      durationMinutes: duration,
+      startedAt: now,
+      endsAt,
+      active: true,
+      blockInternet: input.blockInternet ?? true,
+      enforceBlacklist: input.enforceBlacklist ?? true,
+      folderName,
+      extensions,
+    };
+    this.activeExam = exam;
+    this.examStatuses.clear();
+
+    for (const s of this.students.values()) {
+      if (s.online) {
+        this.examStatuses.set(s.studentId, {
+          studentId: s.studentId,
+          studentName: s.name,
+          seatNo: s.seatNo,
+          status: 'pending',
+          fileCount: 0,
+          files: [],
+          updatedAt: now,
+        });
+      }
+    }
+
+    if (exam.blockInternet) {
+      this.setInternetControl({ blocked: true, blockBrowsers: true });
+    }
+    if (exam.enforceBlacklist) {
+      this.updateProcessPolicy({ enabled: true, mode: 'kill' });
+    }
+
+    this.broadcastJson({ type: 'teacher:exam_state', payload: exam });
+    this.addSystemLog(`已开启专业版上机考试：${exam.title}（时长 ${duration} 分钟，答卷目录：桌面\\${folderName}）`);
+
+    // 3-minute warning before auto-collect
+    const warnDelay = (duration - 3) * 60 * 1000;
+    if (warnDelay > 0) {
+      this.examWarnTimer = setTimeout(() => {
+        if (this.activeExam?.examId === exam.examId && this.activeExam.active) {
+          this.sendTeacherChat('考试倒计时剩余 3 分钟，请立即保存作答文件至桌面“考试作答”目录，系统将自动收卷！', {
+            urgent: true,
+          });
+        }
+      }, warnDelay);
+    }
+
+    // Auto-collect at deadline
+    this.examTimer = setTimeout(() => {
+      if (this.activeExam?.examId === exam.examId && this.activeExam.active) {
+        this.triggerExamCollect();
+      }
+    }, duration * 60 * 1000);
+
+    this.emitState();
+    return { ok: true, exam };
+  }
+
+  triggerExamCollect(): { ok: boolean; targetCount: number; error?: string } {
+    if (!this.licenseManager.hasFeature('exam_mode')) {
+      return { ok: false, targetCount: 0, error: '自动收卷为专业版 (Pro) 功能，请先激活授权' };
+    }
+    if (!this.activeExam) {
+      return { ok: false, targetCount: 0, error: '当前没有进行中的上机考试' };
+    }
+    const exam = this.activeExam;
+    let count = 0;
+    for (const [id] of this.sockets.entries()) {
+      const stu = this.students.get(id);
+      if (stu) {
+        this.examStatuses.set(id, {
+          studentId: id,
+          studentName: stu.name,
+          seatNo: stu.seatNo,
+          status: 'collecting',
+          fileCount: 0,
+          files: [],
+          updatedAt: Date.now(),
+        });
+      }
+      this.sendJsonToStudent(id, {
+        type: 'teacher:exam_collect',
+        payload: {
+          examId: exam.examId,
+          title: exam.title,
+          folderName: exam.folderName,
+          extensions: exam.extensions,
+        },
+      });
+      count += 1;
+    }
+    this.addSystemLog(`已向 ${count} 台在线学生机下发自动收卷指令（${exam.title}）`);
+    this.emitState();
+    return { ok: true, targetCount: count };
+  }
+
+  stopExamMode(restoreInternet = true): void {
+    this.clearExamTimers();
+    if (!this.activeExam) return;
+    const title = this.activeExam.title;
+    this.activeExam = null;
+    this.broadcastJson({ type: 'teacher:exam_state', payload: null });
+    if (restoreInternet && this.globalInternetBlocked) {
+      this.setInternetControl({ blocked: false });
+    }
+    this.addSystemLog(`已结束上机考试：${title}${restoreInternet ? '，已恢复全班上网' : ''}`);
+    this.emitState();
   }
 
   getLicenseStatus(): LicenseStatus {
@@ -1200,6 +1357,7 @@ export class TeacherClassroomServer extends EventEmitter {
             internetBlocked: record.internetBlocked,
             internetBlockBrowsers: this.internetBlockBrowsers,
             internetAllowedDomains: [...this.internetAllowedDomains],
+            activeExam: this.activeExam,
           },
         });
         this.addSystemLog(`学生上线：${record.seatNo}号 ${record.name} (${remoteIp})`);
@@ -1287,6 +1445,26 @@ export class TeacherClassroomServer extends EventEmitter {
         case 'student:internet_status': {
           student.internetBlocked = Boolean(parsed.payload.blocked);
           student.internetBlockMethod = parsed.payload.method || 'none';
+          this.emitState();
+          break;
+        }
+        case 'student:exam_collect_status': {
+          const { status, fileCount, files, error } = parsed.payload;
+          this.examStatuses.set(student.studentId, {
+            studentId: student.studentId,
+            studentName: student.name,
+            seatNo: student.seatNo,
+            status,
+            fileCount: Number(fileCount) || 0,
+            files: Array.isArray(files) ? files : [],
+            error,
+            updatedAt: Date.now(),
+          });
+          if (status === 'collected') {
+            this.addSystemLog(`已自动收卷：${student.seatNo}号 ${student.name}（${fileCount} 份答卷）`);
+          } else if (status === 'empty') {
+            this.addSystemLog(`未找到答卷：${student.seatNo}号 ${student.name}（考试目录为空）`);
+          }
           this.emitState();
           break;
         }
@@ -1448,9 +1626,13 @@ export class TeacherClassroomServer extends EventEmitter {
       const className = student?.className || decodeURIComponent(String(urlObj.searchParams.get('className') || '信息科技班'));
       const seatNo = student?.seatNo || decodeURIComponent(String(urlObj.searchParams.get('seatNo') || '00'));
       const studentName = student?.name || decodeURIComponent(String(urlObj.searchParams.get('studentName') || '未登记'));
+      const examFolderParam = decodeURIComponent(String(urlObj.searchParams.get('examTitle') || '')).trim();
 
+      const saveBaseDir = examFolderParam
+        ? path.join(this.submissionsDir, `考试_${sanitizeFileName(examFolderParam, '上机考')}`)
+        : this.submissionsDir;
       const desiredName = buildSubmissionFileName(className, seatNo, studentName, rawFileName);
-      const targetPath = resolveUniqueFilePath(this.submissionsDir, desiredName);
+      const targetPath = resolveUniqueFilePath(saveBaseDir, desiredName);
 
       const writeStream = fs.createWriteStream(targetPath);
       let received = 0;

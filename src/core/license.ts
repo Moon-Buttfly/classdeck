@@ -11,12 +11,14 @@ export type ProFeatureKey =
   | 'roster_check'
   | 'white_label'
   | 'exam_mode'
+  | 'broadcast_annotate'
   | 'code_autograde';
 
 export const ALL_PRO_FEATURES: ProFeatureKey[] = [
   'roster_check',
   'white_label',
   'exam_mode',
+  'broadcast_annotate',
   'code_autograde',
 ];
 
@@ -244,7 +246,9 @@ export class LicenseManager {
 
   hasFeature(feature: ProFeatureKey): boolean {
     const st = this.getStatus();
-    return st.active && st.features.includes(feature);
+    if (!st.active) return false;
+    if (st.tier === 'school') return true;
+    return st.features.includes(feature);
   }
 
   activate(code: string): LicenseStatus {

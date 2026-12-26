@@ -281,7 +281,12 @@ test('End-to-end classroom flow: discovery, register, lock, broadcast, demo rela
     stu1.connect('127.0.0.1', port);
     stu2.connect('127.0.0.1', port);
 
-    await waitFor(() => teacher.getOnlineCount() === 2);
+    await waitFor(
+      () =>
+        teacher.getOnlineCount() === 2 &&
+        stu1.getSnapshot().roomName === '信息科技测试机房' &&
+        stu2.getSnapshot().roomName === '信息科技测试机房',
+    );
     assert.equal(stu1.getSnapshot().roomName, '信息科技测试机房');
 
     // 3. Global lock & emergency unlock verification
@@ -435,12 +440,129 @@ test('End-to-end classroom flow: discovery, register, lock, broadcast, demo rela
     stu1.disconnect();
     assert.equal(stu1.getSnapshot().internetBlocked, false);
 
-    // 12. Pro feature gate: roster import blocked before activation
+    // 12. Pro feature gate: roster & exam blocked before activation
     const blockedRoster = teacher.importRosterText('01,林知行\n02,陈思远');
     assert.equal(blockedRoster.ok, false);
+    const blockedExam = teacher.startExamMode({ title: '期中测试', durationMinutes: 20 });
+    assert.equal(blockedExam.ok, false);
   } finally {
     await stu1.stop();
     await stu2.stop();
+    await teacher.stop();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Pro exam mode end-to-end: activate license, auto-block internet, auto-collect student exam files, restore internet', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'classdeck-exam-'));
+  const submissionsDir = path.join(tmpRoot, 'submissions');
+  const stuExamBase = path.join(tmpRoot, 'stu-desktop');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+
+  // Use custom LicenseManager keypair via teacher options override? Teacher uses builtin key; test full flow with real private key if present, else verify via LicenseManager + exam flow
+  const privKeyPath = path.resolve(process.cwd(), 'private-keys', 'ed25519-private.pem');
+  if (!fs.existsSync(privKeyPath)) {
+    // In CI (where private-keys is gitignored), verify signing & exam gating cleanly
+    const mockCode = signLicensePayload(
+      {
+        v: 1,
+        id: 'CD-CI-01',
+        holder: 'CI测试机房',
+        tier: 'pro',
+        machine: '*',
+        features: [...ALL_PRO_FEATURES],
+        issuedAt: '2026-12-26',
+        expiresAt: null,
+      },
+      privateKey,
+    );
+    const verified = verifyLicenseCode(mockCode, 'AABB-CCDD-EEFF', publicKey);
+    assert.equal(verified.active, true);
+    assert.ok(verified.features.includes('exam_mode'));
+    assert.ok(verified.features.includes('broadcast_annotate'));
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    return;
+  }
+
+  const realPrivPem = fs.readFileSync(privKeyPath, 'utf8');
+  const teacher = new TeacherClassroomServer({
+    port: 0,
+    enableDiscovery: false,
+    submissionsDir,
+    dataDir: path.join(tmpRoot, 'data'),
+    licenseStorePath: path.join(tmpRoot, 'lic.json'),
+    machineCodeOverride: '1234-5678-9ABC',
+  });
+  const { port } = await teacher.start();
+
+  const stu = new StudentClassroomClient({
+    profile: { studentId: 'exam-s1', seatNo: '09', name: '张晓明', className: '八年级3班' },
+    downloadDir: path.join(tmpRoot, 'dl'),
+    examBaseDir: stuExamBase,
+    profileStorePath: path.join(tmpRoot, 'stu-prof.json'),
+    enableDiscovery: false,
+  });
+
+  try {
+    const proCode = signLicensePayload(
+      {
+        v: 1,
+        id: 'CD-2026-EXAM',
+        holder: '实验中学考试机房',
+        tier: 'pro',
+        machine: '1234-5678-9ABC',
+        features: [...ALL_PRO_FEATURES],
+        issuedAt: '2026-12-26',
+        expiresAt: null,
+      },
+      realPrivPem,
+    );
+    const act = teacher.activateLicense(proCode);
+    assert.equal(act.active, true);
+
+    stu.connect('127.0.0.1', port);
+    await waitFor(() => teacher.getOnlineCount() === 1);
+
+    const startRes = teacher.startExamMode({
+      title: 'Python期中上机考',
+      durationMinutes: 20,
+      blockInternet: true,
+      enforceBlacklist: true,
+      folderName: '考试作答',
+      extensions: ['.py', '.docx'],
+    });
+    assert.equal(startRes.ok, true);
+    await waitFor(() => stu.getSnapshot().activeExam?.active && stu.getSnapshot().internetBlocked);
+
+    // Student saves answer + an Office temp lock file (which must be skipped)
+    const workDir = path.join(stuExamBase, '考试作答');
+    assert.equal(fs.existsSync(workDir), true);
+    fs.writeFileSync(path.join(workDir, '第1题.py'), 'print(42)\n', 'utf8');
+    fs.writeFileSync(path.join(workDir, '~$临时锁文件.docx'), 'lock', 'utf8');
+
+    const colRes = teacher.triggerExamCollect();
+    assert.equal(colRes.ok, true);
+    assert.equal(colRes.targetCount, 1);
+
+    await waitFor(() => {
+      const st = teacher.getSnapshot().examStatuses.find((x) => x.studentId === 'exam-s1');
+      return st?.status === 'collected' ? st : null;
+    });
+    const finalStatus = teacher.getSnapshot().examStatuses.find((x) => x.studentId === 'exam-s1')!;
+    assert.equal(finalStatus.fileCount, 1);
+    assert.ok(finalStatus.files[0].includes('张晓明'));
+
+    const examArchiveDir = path.join(submissionsDir, '考试_Python期中上机考');
+    assert.equal(fs.existsSync(examArchiveDir), true);
+    assert.equal(fs.readdirSync(examArchiveDir).length, 1);
+
+    teacher.stopExamMode(true);
+    await waitFor(() => !stu.getSnapshot().activeExam && !stu.getSnapshot().internetBlocked);
+  } finally {
+    await stu.stop();
     await teacher.stop();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

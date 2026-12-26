@@ -9,6 +9,7 @@ import {
   BroadcastMode,
   DEFAULT_DISCOVERY_PORT,
   DiscoveryBeacon,
+  ExamConfig,
   MaterialItem,
   PowerActionType,
   ProcessPolicy,
@@ -36,6 +37,7 @@ import { DEFAULT_PROCESS_POLICY } from './win-control';
 export interface StudentClientOptions {
   profile: Partial<StudentProfile>;
   downloadDir?: string;
+  examBaseDir?: string;
   profileStorePath?: string;
   discoveryPort?: number;
   enableDiscovery?: boolean;
@@ -77,6 +79,8 @@ export class StudentClassroomClient extends EventEmitter {
   private handRaised = false;
   private monitorConfig = { intervalMs: 2500, quality: 0.55, maxWidth: 420 };
   private activeQuiz: QuizDefinition | null = null;
+  private activeExam: ExamConfig | null = null;
+  private examBaseDir: string;
   private submittedQuizIds = new Set<string>();
   private receivedMaterials = new Map<string, ReceivedMaterialRecord>();
   private messages: Array<{ id: string; from: string; text: string; urgent?: boolean; ts: number; self?: boolean }> = [];
@@ -111,6 +115,7 @@ export class StudentClassroomClient extends EventEmitter {
     this.downloadDir =
       options.downloadDir ??
       getDefaultDesktopSubdir('课堂资料', formatDateFolder());
+    this.examBaseDir = options.examBaseDir ?? getDefaultDesktopSubdir();
     this.discoveryPort = options.discoveryPort ?? DEFAULT_DISCOVERY_PORT;
     this.enableDiscovery = options.enableDiscovery ?? true;
   }
@@ -231,6 +236,8 @@ export class StudentClassroomClient extends EventEmitter {
       handRaised: this.handRaised,
       monitorConfig: { ...this.monitorConfig },
       activeQuiz: this.activeQuiz,
+      activeExam: this.activeExam,
+      examDirPath: this.activeExam ? this.getExamWorkDir(this.activeExam.folderName) : '',
       quizAlreadySubmitted: this.activeQuiz ? this.submittedQuizIds.has(this.activeQuiz.quizId) : false,
       materials: Array.from(this.receivedMaterials.values()).sort((a, b) => b.createdAt - a.createdAt),
       messages: [...this.messages].slice(-100),
@@ -335,7 +342,100 @@ export class StudentClassroomClient extends EventEmitter {
     this.ws.send(packet);
   }
 
-  uploadHomeworkFile(localFilePath: string): Promise<{ savedName: string }> {
+  getExamWorkDir(folderName = '考试作答'): string {
+    return path.join(this.examBaseDir, sanitizeFileName(folderName, '考试作答'));
+  }
+
+  ensureExamWorkDir(folderName = '考试作答'): string {
+    const dir = this.getExamWorkDir(folderName);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  async collectAndUploadExamFiles(payload: {
+    examId: string;
+    title: string;
+    folderName: string;
+    extensions: string[];
+  }): Promise<{ uploaded: string[]; status: 'collected' | 'empty' | 'error' }> {
+    const dir = this.ensureExamWorkDir(payload.folderName);
+    const allowedExts = new Set((payload.extensions || []).map((e) => e.toLowerCase()));
+    const uploaded: string[] = [];
+
+    this.sendJson({
+      type: 'student:exam_collect_status',
+      payload: {
+        examId: payload.examId,
+        status: 'collecting',
+        fileCount: 0,
+        files: [],
+      },
+    });
+
+    try {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      const candidates = entries
+        .filter((e) => e.isFile() && !e.name.startsWith('~$') && !e.name.startsWith('.'))
+        .filter((e) => allowedExts.size === 0 || allowedExts.has(path.extname(e.name).toLowerCase()))
+        .map((e) => path.join(dir, e.name))
+        .slice(0, 20);
+
+      if (candidates.length === 0) {
+        this.sendJson({
+          type: 'student:exam_collect_status',
+          payload: {
+            examId: payload.examId,
+            status: 'empty',
+            fileCount: 0,
+            files: [],
+          },
+        });
+        return { uploaded, status: 'empty' };
+      }
+
+      for (const fp of candidates) {
+        const res = await this.uploadHomeworkFile(fp, { examTitle: payload.title });
+        uploaded.push(res.savedName);
+      }
+
+      this.sendJson({
+        type: 'student:exam_collect_status',
+        payload: {
+          examId: payload.examId,
+          status: 'collected',
+          fileCount: uploaded.length,
+          files: uploaded,
+        },
+      });
+      this.messages.push({
+        id: generateId('m'),
+        from: '自动收卷',
+        text: `考试《${payload.title}》已完成自动收卷，共提交 ${uploaded.length} 份作答文件`,
+        urgent: true,
+        ts: Date.now(),
+      });
+      this.emitState();
+      return { uploaded, status: 'collected' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.sendJson({
+        type: 'student:exam_collect_status',
+        payload: {
+          examId: payload.examId,
+          status: 'error',
+          fileCount: uploaded.length,
+          files: uploaded,
+          error: msg,
+        },
+      });
+      return { uploaded, status: 'error' };
+    }
+  }
+
+  uploadHomeworkFile(
+    localFilePath: string,
+    options: { examTitle?: string } = {},
+  ): Promise<{ savedName: string }> {
     return new Promise((resolve, reject) => {
       if (!this.connected || !this.targetHost || !this.targetPort) {
         reject(new Error('尚未连接到教师端'));
@@ -347,11 +447,14 @@ export class StudentClassroomClient extends EventEmitter {
       }
       const stat = fs.statSync(localFilePath);
       const fileName = sanitizeFileName(path.basename(localFilePath));
+      const examQuery = options.examTitle
+        ? `&examTitle=${encodeURIComponent(options.examTitle)}`
+        : '';
       const req = http.request(
         {
           hostname: this.targetHost,
           port: this.targetPort,
-          path: `/api/submissions?studentId=${encodeURIComponent(this.profile.studentId)}&fileName=${encodeURIComponent(fileName)}&className=${encodeURIComponent(this.profile.className)}&seatNo=${encodeURIComponent(this.profile.seatNo)}&studentName=${encodeURIComponent(this.profile.name)}`,
+          path: `/api/submissions?studentId=${encodeURIComponent(this.profile.studentId)}&fileName=${encodeURIComponent(fileName)}&className=${encodeURIComponent(this.profile.className)}&seatNo=${encodeURIComponent(this.profile.seatNo)}&studentName=${encodeURIComponent(this.profile.name)}${examQuery}`,
           method: 'POST',
           headers: {
             'Content-Type': 'application/octet-stream',
@@ -482,6 +585,11 @@ export class StudentClassroomClient extends EventEmitter {
           Boolean(msg.payload.internetBlockBrowsers),
           msg.payload.internetAllowedDomains || [],
         );
+        this.activeExam = msg.payload.activeExam ?? null;
+        if (this.activeExam?.active) {
+          this.ensureExamWorkDir(this.activeExam.folderName);
+          this.emit('exam-changed', this.activeExam);
+        }
         this.emitState();
         break;
       case 'teacher:lock':
@@ -599,6 +707,33 @@ export class StudentClassroomClient extends EventEmitter {
           ts: Date.now(),
         });
         this.emitState();
+        break;
+      }
+      case 'teacher:exam_state': {
+        this.activeExam = msg.payload;
+        if (this.activeExam?.active) {
+          const dir = this.ensureExamWorkDir(this.activeExam.folderName);
+          this.messages.push({
+            id: generateId('m'),
+            from: '上机考试',
+            text: `考试《${this.activeExam.title}》已开始（时长 ${this.activeExam.durationMinutes} 分钟），请将作答文件保存到：${dir}`,
+            urgent: true,
+            ts: Date.now(),
+          });
+        } else {
+          this.messages.push({
+            id: generateId('m'),
+            from: '上机考试',
+            text: '本场上机考试已结束',
+            ts: Date.now(),
+          });
+        }
+        this.emit('exam-changed', this.activeExam);
+        this.emitState();
+        break;
+      }
+      case 'teacher:exam_collect': {
+        void this.collectAndUploadExamFiles(msg.payload);
         break;
       }
     }

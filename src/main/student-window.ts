@@ -289,6 +289,22 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
     }
   });
 
+  client.on('exam-changed', (exam) => {
+    if (exam?.active && !mainWin.isDestroyed()) {
+      mainWin.setSize(fullWidth, fullHeight);
+      mainWin.show();
+      mainWin.focus();
+    }
+    if (Notification.isSupported()) {
+      new Notification({
+        title: exam?.active ? `上机考试开始：${exam.title}` : '上机考试已结束',
+        body: exam?.active
+          ? `时长 ${exam.durationMinutes} 分钟，请将答卷保存至桌面“${exam.folderName}”目录`
+          : '本场考试已结束',
+      }).show();
+    }
+  });
+
   client.on('quiz-started', (quiz: { question: string }) => {
     if (!mainWin.isDestroyed()) {
       mainWin.setSize(fullWidth, fullHeight);
@@ -415,6 +431,16 @@ export async function createStudentApp(options: StudentWindowOptions = {}) {
   });
   ipcMain.handle('student:upload-homework-path', async (_e, filePath: string) => {
     return client.uploadHomeworkFile(filePath);
+  });
+  ipcMain.handle('student:exam-collect-now', async () => {
+    const exam = client.getSnapshot().activeExam;
+    if (!exam) return { uploaded: [], status: 'empty' };
+    return client.collectAndUploadExamFiles({
+      examId: exam.examId,
+      title: exam.title,
+      folderName: exam.folderName,
+      extensions: exam.extensions,
+    });
   });
   ipcMain.handle('student:set-compact', (_e, compact: boolean) => {
     if (mainWin.isDestroyed()) return false;

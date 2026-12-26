@@ -31,6 +31,19 @@
   let captureTimer: number | null = null;
   let toastTimer: number | null = null;
 
+  // Broadcast real-time annotation state (PRO)
+  interface AnnotStroke {
+    tool: 'pen' | 'rect';
+    color: string;
+    points: Array<{ x: number; y: number }>;
+  }
+  let annotEnabled = false;
+  let annotTool: 'pen' | 'rect' | 'laser' = 'pen';
+  let annotColor = '#ef4444';
+  const annotStrokes: AnnotStroke[] = [];
+  let activeStroke: AnnotStroke | null = null;
+  let laserPos: { x: number; y: number } | null = null;
+
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
   function showToast(text: string) {
@@ -167,6 +180,11 @@
           canvas.height = h;
         }
         ctx.drawImage(video, 0, 0, w, h);
+        // Composite Pro real-time annotations onto outgoing broadcast frame (0 drift!)
+        if (annotStrokes.length > 0 || activeStroke || laserPos) {
+          const annotCanvas = $<HTMLCanvasElement>('annotationCanvas');
+          ctx.drawImage(annotCanvas, 0, 0, w, h);
+        }
         canvas.toBlob(
           (blob) => {
             if (!blob) {
@@ -224,6 +242,182 @@
   $('btnStudioStart').addEventListener('click', () => void startTeacherScreenBroadcast());
   $('btnStudioStop').addEventListener('click', () => void stopAnyBroadcast());
   $('btnRefreshSources').addEventListener('click', () => void loadCaptureSources());
+
+  // Pro Broadcast Annotation Canvas Controls
+  function redrawAnnotations() {
+    const canvas = $<HTMLCanvasElement>('annotationCanvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const drawStroke = (s: AnnotStroke) => {
+      if (s.points.length < 1) return;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (s.tool === 'rect' && s.points.length >= 2) {
+        const p0 = s.points[0];
+        const p1 = s.points[s.points.length - 1];
+        ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i += 1) {
+          ctx.lineTo(s.points[i].x, s.points[i].y);
+        }
+        ctx.stroke();
+      }
+    };
+
+    for (const s of annotStrokes) drawStroke(s);
+    if (activeStroke) drawStroke(activeStroke);
+    if (laserPos) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+      ctx.beginPath();
+      ctx.arc(laserPos.x, laserPos.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(laserPos.x, laserPos.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function getCanvasCoords(e: MouseEvent): { x: number; y: number } {
+    const canvas = $<HTMLCanvasElement>('annotationCanvas');
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
+      y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
+    };
+  }
+
+  const annotCanvasEl = $<HTMLCanvasElement>('annotationCanvas');
+  annotCanvasEl.addEventListener('mousedown', (e) => {
+    if (!annotEnabled) return;
+    const pt = getCanvasCoords(e);
+    if (annotTool === 'laser') {
+      laserPos = pt;
+      redrawAnnotations();
+      return;
+    }
+    activeStroke = { tool: annotTool, color: annotColor, points: [pt] };
+    redrawAnnotations();
+  });
+  annotCanvasEl.addEventListener('mousemove', (e) => {
+    if (!annotEnabled) return;
+    const pt = getCanvasCoords(e);
+    if (annotTool === 'laser') {
+      laserPos = pt;
+      redrawAnnotations();
+      return;
+    }
+    if (!activeStroke) return;
+    activeStroke.points.push(pt);
+    redrawAnnotations();
+  });
+  window.addEventListener('mouseup', () => {
+    if (activeStroke) {
+      annotStrokes.push(activeStroke);
+      activeStroke = null;
+      redrawAnnotations();
+    }
+  });
+  annotCanvasEl.addEventListener('mouseleave', () => {
+    if (laserPos) {
+      laserPos = null;
+      redrawAnnotations();
+    }
+  });
+
+  $('btnToggleAnnot').addEventListener('click', () => {
+    if (!state?.license?.active) {
+      showToast('广播实时画笔批注为专业版 (Pro) 功能，请先激活授权');
+      openLicenseModal();
+      return;
+    }
+    annotEnabled = !annotEnabled;
+    annotCanvasEl.classList.toggle('drawing', annotEnabled);
+    $('btnToggleAnnot').textContent = annotEnabled ? '关闭画笔批注' : '开启画笔批注 PRO';
+    $('btnToggleAnnot').className = annotEnabled ? 'btn-danger btn-sm' : 'btn-sm';
+    if (!annotEnabled) {
+      laserPos = null;
+      redrawAnnotations();
+    }
+  });
+
+  $('selAnnotTool').addEventListener('change', () => {
+    annotTool = $<HTMLSelectElement>('selAnnotTool').value as 'pen' | 'rect' | 'laser';
+    laserPos = null;
+    redrawAnnotations();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.color-dot').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.color-dot').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      annotColor = btn.dataset.color || '#ef4444';
+    });
+  });
+
+  $('btnAnnotUndo').addEventListener('click', () => {
+    annotStrokes.pop();
+    redrawAnnotations();
+  });
+  $('btnAnnotClear').addEventListener('click', () => {
+    annotStrokes.length = 0;
+    activeStroke = null;
+    laserPos = null;
+    redrawAnnotations();
+  });
+
+  // Pro Exam Mode Controls
+  $('btnStartExam').addEventListener('click', async () => {
+    const title = $<HTMLInputElement>('inpExamTitle').value.trim();
+    const durationMinutes = Number($<HTMLInputElement>('inpExamMinutes').value) || 30;
+    const folderName = $<HTMLInputElement>('inpExamFolder').value.trim() || '考试作答';
+    const extensions = $<HTMLInputElement>('inpExamExts')
+      .value.split(/[,，\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const res = await api.startExamMode({
+      title,
+      durationMinutes,
+      folderName,
+      extensions,
+      blockInternet: $<HTMLInputElement>('chkExamBlockNet').checked,
+      enforceBlacklist: $<HTMLInputElement>('chkExamBlacklist').checked,
+    });
+    if (!res.ok) {
+      showToast(res.error || '需要专业版授权');
+      openLicenseModal();
+      return;
+    }
+    showToast(`上机考试已开始：${res.exam.title}`);
+  });
+
+  $('btnCollectExamNow').addEventListener('click', async () => {
+    const res = await api.triggerExamCollect();
+    if (!res.ok) {
+      showToast(res.error || '无法收卷');
+      return;
+    }
+    showToast(`已向 ${res.targetCount} 台在线学生机下发自动收卷指令`);
+  });
+
+  $('btnStopExam').addEventListener('click', async () => {
+    if (!window.confirm('确认结束当前上机考试并恢复全班上网吗？')) return;
+    await api.stopExamMode(true);
+    showToast('已结束上机考试并恢复全班上网');
+  });
+
+  // Tick exam countdown every second
+  window.setInterval(() => {
+    if (state?.activeExam?.active) {
+      renderExamCountdown();
+    }
+  }, 1000);
 
   $('btnQuickLock').addEventListener('click', async () => {
     const nextLocked = !state?.globalLocked;
@@ -799,8 +993,60 @@
     renderDrawer();
     renderFiles();
     renderQuiz();
+    renderExam();
     renderChat();
     renderControlAndPower();
+  }
+
+  function renderExamCountdown() {
+    const exam = state?.activeExam;
+    const badge = $('examTimerBadge');
+    if (!exam || !exam.active) {
+      badge.textContent = '未开考';
+      badge.className = 'badge badge-muted mono';
+      return;
+    }
+    const leftSec = Math.max(0, Math.floor((exam.endsAt - Date.now()) / 1000));
+    const mm = String(Math.floor(leftSec / 60)).padStart(2, '0');
+    const ss = String(leftSec % 60).padStart(2, '0');
+    badge.textContent = leftSec > 0 ? `剩余 ${mm}:${ss}` : '时间到 · 已触发收卷';
+    badge.className = leftSec <= 180 ? 'badge badge-red mono' : 'badge badge-amber mono';
+  }
+
+  function renderExam() {
+    if (!state) return;
+    const exam = state.activeExam;
+    const active = Boolean(exam?.active);
+    $('navExamDot').style.display = active ? 'inline-block' : 'none';
+    $('btnStartExam').style.display = active ? 'none' : 'inline-flex';
+    $('btnCollectExamNow').style.display = active ? 'inline-flex' : 'none';
+    $('btnStopExam').style.display = active ? 'inline-flex' : 'none';
+    renderExamCountdown();
+
+    const list = state.examStatuses || [];
+    const collectedCount = list.filter((x: any) => x.status === 'collected').length;
+    $('examCollectSummary').textContent = `${collectedCount} / ${list.length} 已收卷`;
+    $('examStatusEmpty').style.display = list.length === 0 ? 'block' : 'none';
+
+    const statusBadge = (s: string) => {
+      if (s === 'collected') return '<span class="badge badge-green">已收卷</span>';
+      if (s === 'collecting') return '<span class="badge badge-blue">收卷中…</span>';
+      if (s === 'empty') return '<span class="badge badge-amber">目录为空</span>';
+      if (s === 'error') return '<span class="badge badge-red">异常</span>';
+      return '<span class="badge badge-muted">作答中</span>';
+    };
+
+    $('examStatusTbody').innerHTML = list
+      .map(
+        (x: any) => `
+      <tr>
+        <td><span class="mono">${escapeHtml(x.seatNo)}</span> ${escapeHtml(x.studentName)}</td>
+        <td>${statusBadge(x.status)}</td>
+        <td class="mono" style="font-size:12px">${x.fileCount > 0 ? escapeHtml(x.files.join(', ')) : '-'}</td>
+      </tr>
+    `,
+      )
+      .join('');
   }
 
   function renderWall() {

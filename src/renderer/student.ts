@@ -136,10 +136,34 @@
     }
   });
 
-  // Materials
+  // Materials & Exam quick buttons
   $('btnOpenDownloadDir').addEventListener('click', () => {
     if (state?.downloadDir) void api.openPath(state.downloadDir);
   });
+
+  $('btnOpenExamDir').addEventListener('click', () => {
+    if (state?.examDirPath) void api.openPath(state.examDirPath);
+  });
+
+  $('btnExamSubmitNow').addEventListener('click', async () => {
+    const res = await api.manualCollectExamNow();
+    if (res?.status === 'collected') {
+      showToast(`已成功交卷：${res.uploaded.length} 份文件`);
+    } else if (res?.status === 'empty') {
+      showToast('考试文件夹内暂无答卷文件，请先保存文件进去');
+    } else {
+      showToast('交卷失败，请检查与教师机的连接');
+    }
+  });
+
+  window.setInterval(() => {
+    const exam = state?.activeExam;
+    if (!exam?.active) return;
+    const left = Math.max(0, Math.floor((exam.endsAt - Date.now()) / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, '0');
+    const ss = String(left % 60).padStart(2, '0');
+    $('examBannerClock').textContent = `剩余 ${mm}:${ss}`;
+  }, 1000);
 
   // Chat
   async function sendChat() {
@@ -279,6 +303,18 @@
 
     $('connectedTools').style.display = state.connected ? 'flex' : 'none';
     $('connectPanel').style.display = state.connected ? 'none' : 'flex';
+
+    // Exam Banner
+    const exam = state.activeExam;
+    const banner = $('examBanner');
+    if (exam && exam.active) {
+      banner.classList.add('active');
+      $('examBannerTitle').textContent = `考试：${exam.title}`;
+      const left = Math.max(0, Math.floor((exam.endsAt - Date.now()) / 1000));
+      $('examBannerClock').textContent = `剩余 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    } else {
+      banner.classList.remove('active');
+    }
     $('connRoomInfo').textContent = state.connected
       ? `${state.targetHost}:${state.targetPort}`
       : '';

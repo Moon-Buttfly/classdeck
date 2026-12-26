@@ -144,6 +144,19 @@
       flex-direction: column;
       gap: 8px;
     }
+    .exam-banner {
+      background: #fee2e2;
+      border-bottom: 1px solid #fca5a5;
+      color: #991b1b;
+      padding: 9px 12px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.5px;
+    }
+    .exam-banner.active {
+      display: flex;
+    }
     .quiz-opt {
       display: flex;
       align-items: center;
@@ -227,6 +240,17 @@
         <button class="btn-sm" id="btnCompact" title="收起为右上角悬浮条">收起</button>
       </div>
     </header>
+
+    <div class="exam-banner" id="examBanner">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong id="examBannerTitle">上机考试进行中</strong>
+        <span class="mono" id="examBannerClock" style="font-weight:700">--:--</span>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="btn-sm" id="btnOpenExamDir">打开考试文件夹</button>
+        <button class="btn-danger btn-sm" id="btnExamSubmitNow">立即交卷</button>
+      </div>
+    </div>
 
     <div class="tabs">
       <button class="tab-btn active" data-tab="connect">教室</button>

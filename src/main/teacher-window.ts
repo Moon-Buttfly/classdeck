@@ -259,6 +259,12 @@ export async function createTeacherApp(options: { port?: number } = {}): Promise
     ipcMain.handle('teacher:remind-missing-homework', (_e, customText?: string) =>
       server.remindMissingHomework(customText),
     );
+    ipcMain.handle('teacher:exam-start', (_e, config) => server.startExamMode(config || {}));
+    ipcMain.handle('teacher:exam-collect', () => server.triggerExamCollect());
+    ipcMain.handle('teacher:exam-stop', (_e, restoreInternet?: boolean) => {
+      server.stopExamMode(restoreInternet ?? true);
+      return true;
+    });
     ipcMain.handle('teacher:spawn-demo-student', () => {
       const info = server.getAddressInfo();
       const seat = String(Math.floor(Math.random() * 45) + 1).padStart(2, '0');

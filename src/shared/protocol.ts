@@ -108,6 +108,30 @@ export interface SavedMachineRecord {
 
 export type PowerActionType = 'shutdown' | 'restart' | 'cancel_shutdown';
 
+export interface ExamConfig {
+  examId: string;
+  title: string;
+  durationMinutes: number;
+  startedAt: number;
+  endsAt: number;
+  active: boolean;
+  blockInternet: boolean;
+  enforceBlacklist: boolean;
+  folderName: string;
+  extensions: string[];
+}
+
+export interface ExamCollectStudentStatus {
+  studentId: string;
+  studentName: string;
+  seatNo: string;
+  status: 'pending' | 'collecting' | 'collected' | 'empty' | 'error';
+  fileCount: number;
+  files: string[];
+  error?: string;
+  updatedAt: number;
+}
+
 export interface StudentRecord extends StudentProfile {
   ip: string;
   macAddress: string;
@@ -238,6 +262,16 @@ export type StudentToTeacherMessage =
         method: 'firewall' | 'proxy' | 'none';
         error?: string;
       };
+    }
+  | {
+      type: 'student:exam_collect_status';
+      payload: {
+        examId: string;
+        status: 'collecting' | 'collected' | 'empty' | 'error';
+        fileCount: number;
+        files: string[];
+        error?: string;
+      };
     };
 
 export type TeacherToStudentMessage =
@@ -261,6 +295,7 @@ export type TeacherToStudentMessage =
         internetBlocked: boolean;
         internetBlockBrowsers: boolean;
         internetAllowedDomains: string[];
+        activeExam: ExamConfig | null;
       };
     }
   | {
@@ -346,6 +381,19 @@ export type TeacherToStudentMessage =
         blocked: boolean;
         blockBrowsers: boolean;
         allowedDomains: string[];
+      };
+    }
+  | {
+      type: 'teacher:exam_state';
+      payload: ExamConfig | null;
+    }
+  | {
+      type: 'teacher:exam_collect';
+      payload: {
+        examId: string;
+        title: string;
+        folderName: string;
+        extensions: string[];
       };
     };
 

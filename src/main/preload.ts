@@ -64,6 +64,11 @@ const api = {
     importRosterText: (rawText: string) => ipcRenderer.invoke('teacher:import-roster', rawText),
     remindMissingHomework: (customText?: string) =>
       ipcRenderer.invoke('teacher:remind-missing-homework', customText),
+    startExamMode: (config: Record<string, unknown>) =>
+      ipcRenderer.invoke('teacher:exam-start', config),
+    triggerExamCollect: () => ipcRenderer.invoke('teacher:exam-collect'),
+    stopExamMode: (restoreInternet?: boolean) =>
+      ipcRenderer.invoke('teacher:exam-stop', restoreInternet),
     onState: (cb: (state: unknown) => void) => {
       const listener = (_e: Electron.IpcRendererEvent, state: unknown) => cb(state);
       ipcRenderer.on('teacher:state', listener);
@@ -97,6 +102,7 @@ const api = {
     pickAndUploadHomework: () => ipcRenderer.invoke('student:pick-upload-homework'),
     uploadHomeworkByPath: (filePath: string) =>
       ipcRenderer.invoke('student:upload-homework-path', filePath),
+    manualCollectExamNow: () => ipcRenderer.invoke('student:exam-collect-now'),
     setCompactMode: (compact: boolean) =>
       ipcRenderer.invoke('student:set-compact', compact),
     setAutoLaunch: (enabled: boolean) =>

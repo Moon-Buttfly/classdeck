@@ -32,7 +32,7 @@ const holder = getArg('--holder');
 const machine = getArg('--machine');
 const tier = getArg('--tier', 'pro') === 'school' ? 'school' : 'pro';
 const daysRaw = getArg('--days', '');
-const featuresRaw = getArg('--features', 'roster_check,white_label,exam_mode,code_autograde');
+const featuresRaw = getArg('--features', 'roster_check,white_label,exam_mode,broadcast_annotate,code_autograde');
 
 if (!holder || !machine) {
   console.log('用法：');
