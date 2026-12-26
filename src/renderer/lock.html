@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>课堂肃静</title>
+  <link rel="stylesheet" href="./styles/common.css" />
+  <style>
+    body {
+      background: #0f1722;
+      color: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+    }
+    .lock-center {
+      text-align: center;
+      max-width: 720px;
+      padding: 0 32px;
+    }
+    .lock-icon {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 24px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+    }
+    .lock-title {
+      margin: 0 0 14px;
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+    .lock-sub {
+      margin: 0;
+      font-size: 16px;
+      color: #94a3b8;
+    }
+    .emergency-trigger {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #64748b;
+      font-size: 12px;
+      padding: 5px 10px;
+    }
+    .emergency-trigger:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+    }
+    .unlock-box {
+      position: fixed;
+      right: 20px;
+      bottom: 58px;
+      background: #1b2636;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 14px;
+      width: 260px;
+      display: none;
+    }
+    .unlock-box.open {
+      display: block;
+    }
+    .unlock-box p {
+      margin: 0 0 8px;
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
+    .unlock-row {
+      display: flex;
+      gap: 6px;
+    }
+    .unlock-row input {
+      flex: 1;
+      background: #0f1722;
+      color: #f8fafc;
+      border-color: #475569;
+    }
+    .unlock-error {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #fca5a5;
+      min-height: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="lock-center">
+    <div class="lock-icon">🔒</div>
+    <h1 class="lock-title" id="lockMessage">请暂停操作，抬头看大屏听讲</h1>
+    <p class="lock-sub">智课通 · 教师已开启课堂肃静，解除后将自动恢复桌面</p>
+  </div>
+
+  <div class="unlock-box" id="unlockBox">
+    <p>输入教师应急解锁密码：</p>
+    <div class="unlock-row">
+      <input type="password" id="passcodeInput" placeholder="解锁密码" />
+      <button class="btn-primary btn-sm" id="btnUnlock">解锁</button>
+    </div>
+    <div class="unlock-error" id="unlockError"></div>
+  </div>
+
+  <button class="emergency-trigger" id="btnEmergency">教师应急解锁</button>
+
+  <script>
+    const msgEl = document.getElementById('lockMessage');
+    const unlockBox = document.getElementById('unlockBox');
+    const passInput = document.getElementById('passcodeInput');
+    const errEl = document.getElementById('unlockError');
+
+    window.classdeck.student.onLockData((data) => {
+      if (data && data.message) {
+        msgEl.textContent = data.message;
+      }
+    });
+
+    document.getElementById('btnEmergency').addEventListener('click', () => {
+      unlockBox.classList.toggle('open');
+      errEl.textContent = '';
+      if (unlockBox.classList.contains('open')) {
+        passInput.value = '';
+        passInput.focus();
+      }
+    });
+
+    async function tryUnlock() {
+      const code = passInput.value.trim();
+      if (!code) return;
+      const ok = await window.classdeck.student.verifyEmergencyUnlock(code);
+      if (!ok) {
+        errEl.textContent = '密码不正确';
+        passInput.select();
+      }
+    }
+
+    document.getElementById('btnUnlock').addEventListener('click', tryUnlock);
+    passInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') tryUnlock();
+    });
+  </script>
+</body>
+</html>

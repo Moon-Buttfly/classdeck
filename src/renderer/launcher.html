@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>智课通 ClassDeck · 启动选择</title>
+  <link rel="stylesheet" href="./styles/common.css" />
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 28px 32px;
+      background: var(--bg-canvas);
+    }
+    .header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: var(--bg-sidebar);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .role-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin: 22px 0;
+    }
+    .role-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .role-card.teacher {
+      border-top: 3px solid var(--accent-blue);
+    }
+    .role-card.student {
+      border-top: 3px solid var(--status-green);
+    }
+    .role-card h2 {
+      margin: 0 0 8px;
+      font-size: 17px;
+    }
+    .role-card ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.75;
+    }
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border-color);
+      padding-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-mark">智</div>
+      <div>
+        <h1>智课通 ClassDeck</h1>
+        <p>Windows 10 / 11 信息科技课机房教学系统 · 纯局域网零公网运行</p>
+      </div>
+    </div>
+    <span class="badge badge-muted mono">Win10 / Win11 · LAN</span>
+  </div>
+
+  <div class="role-grid">
+    <div class="role-card teacher">
+      <div>
+        <h2>教师端控制台</h2>
+        <ul>
+          <li>自动开启局域网服务与学生机自动发现</li>
+          <li>实时屏幕广播、优秀学生作品示范投屏</li>
+          <li>一键全员/单机黑屏肃静与缩略图监控墙</li>
+          <li>课件批量下发、作业按学号姓名自动归档</li>
+          <li>随堂快测实时统计与随机点名</li>
+        </ul>
+      </div>
+      <button class="btn-primary" id="btnTeacher" style="width: 100%; padding: 10px;">
+        启动教师端
+      </button>
+    </div>
+
+    <div class="role-card student">
+      <div>
+        <h2>学生端课堂助手</h2>
+        <ul>
+          <li>局域网自动发现教师机，支持断线自动重连</li>
+          <li>可折叠右上角迷你条，不遮挡编程与实验窗口</li>
+          <li>全屏/窗口接收教师屏幕广播</li>
+          <li>自动接收课件到桌面、拖拽一键提交作业</li>
+          <li>课堂举手提问、接收链接、参与随堂答题</li>
+        </ul>
+      </div>
+      <button class="btn-success" id="btnStudent" style="width: 100%; padding: 10px;">
+        启动学生端
+      </button>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>提示：机房部署时可使用 <span class="mono">--mode=teacher</span> 或 <span class="mono">--mode=student</span> 参数直接启动对应端</span>
+    <span class="mono" id="appVersion">v1.0.0</span>
+  </div>
+
+  <script>
+    document.getElementById('btnTeacher').addEventListener('click', () => {
+      window.classdeck.launchMode('teacher');
+    });
+    document.getElementById('btnStudent').addEventListener('click', () => {
+      window.classdeck.launchMode('student');
+    });
+    window.classdeck.getAppInfo().then((info) => {
+      if (info && info.version) {
+        document.getElementById('appVersion').textContent = 'v' + info.version;
+      }
+    });
+  </script>
+</body>
+</html>

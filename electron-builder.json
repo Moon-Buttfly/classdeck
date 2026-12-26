@@ -1,0 +1,35 @@
+{
+  "appId": "com.classdeck.classroom",
+  "productName": "ClassDeck",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/src/**/*",
+    "!dist/src/**/*.map",
+    "package.json"
+  ],
+  "win": {
+    "signAndEditExecutable": false,
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "ClassDeck-Portable-Win64.exe"
+  },
+  "nsis": {
+    "artifactName": "ClassDeck-Setup-Win64.exe",
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  }
+}

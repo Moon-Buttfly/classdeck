@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>智课通 ClassDeck · 教师端</title>
+  <link rel="stylesheet" href="./styles/common.css" />
+  <style>
+    .app-shell {
+      display: grid;
+      grid-template-columns: 204px 1fr;
+      grid-template-rows: 56px 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Top Header */
+    .topbar {
+      grid-column: 1 / -1;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .brand-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--text-primary);
+    }
+    .brand-sq {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: var(--bg-sidebar);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+    }
+    .room-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .ip-chip {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      color: var(--text-primary);
+    }
+    .ip-chip:hover {
+      border-color: var(--accent-blue);
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--bg-sidebar);
+      color: var(--text-on-dark);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 10px;
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-item {
+      width: 100%;
+      justify-content: space-between;
+      background: transparent;
+      border: none;
+      color: var(--text-on-dark-muted);
+      padding: 9px 12px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      text-align: left;
+    }
+    .nav-item:hover {
+      background: var(--bg-sidebar-hover);
+      color: #ffffff;
+    }
+    .nav-item.active {
+      background: var(--bg-sidebar-active);
+      color: #ffffff;
+    }
+    .nav-count {
+      font-size: 11.5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+    .sidebar-foot {
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sidebar-foot button {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #e2e8f0;
+      font-size: 12.5px;
+    }
+    .sidebar-foot button:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    /* Main Content */
+    .main-area {
+      overflow: hidden;
+      display: flex;
+      position: relative;
+    }
+    .view {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 16px 18px;
+      gap: 14px;
+    }
+    .view.active {
+      display: flex;
+    }
+
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Monitor Wall */
+    .wall-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .student-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .student-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .student-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .student-grid.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .student-grid.cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+    .stu-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+    .stu-card:hover {
+      border-color: var(--border-strong);
+    }
+    .stu-card.selected {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 2px rgba(29, 95, 214, 0.18);
+    }
+    .stu-card.hand-raised {
+      border-color: var(--status-amber);
+    }
+    .stu-card.offline {
+      opacity: 0.6;
+    }
+    .stu-screen {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      background: #131c27;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .stu-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .stu-screen-placeholder {
+      color: #64748b;
+      font-size: 12px;
+      text-align: center;
+      padding: 8px;
+    }
+    .stu-overlay-tags {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+    .stu-check {
+      pointer-events: auto;
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      accent-color: var(--accent-blue);
+    }
+    .stu-foot {
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      border-top: 1px solid var(--border-color);
+    }
+    .stu-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .stu-seat {
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--bg-subtle);
+      padding: 1px 6px;
+      border-radius: 4px;
+      color: var(--text-primary);
+    }
+    .stu-name {
+      font-weight: 600;
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Right Drawer */
+    .drawer {
+      width: 360px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-color);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .drawer.open {
+      display: flex;
+    }
+    .drawer-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .drawer-preview {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: #0f1722;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .drawer-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .kv-list {
+      display: grid;
+      grid-template-columns: 76px 1fr;
+      gap: 6px 8px;
+      font-size: 12.5px;
+    }
+    .kv-label {
+      color: var(--text-muted);
+    }
+    .drawer-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* Broadcast Studio */
+    .broadcast-layout {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      gap: 14px;
+      flex: 1;
+      overflow: hidden;
+    }
+    .source-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      max-height: calc(100vh - 280px);
+    }
+    .source-item {
+      border: 1px solid var(--border-color);
+      border-radius: 7px;
+      padding: 8px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      cursor: pointer;
+      background: var(--bg-surface);
+    }
+    .source-item.active {
+      border-color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+    }
+    .source-item img {
+      width: 78px;
+      height: 46px;
+      object-fit: cover;
+      border-radius: 4px;
+      background: #0f1722;
+      flex-shrink: 0;
+    }
+    .preview-stage {
+      background: #0f1722;
+      border-radius: 8px;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      min-height: 280px;
+    }
+    .preview-stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    /* Two-column sections for Files & Quiz */
+    .split-two {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      flex: 1;
+      overflow: hidden;
+    }
+    .card-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+    }
+    .card-body {
+      padding: 14px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .data-table th,
+    .data-table td {
+      text-align: left;
+      padding: 8px 8px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .data-table th {
+      color: var(--text-secondary);
+      font-weight: 600;
+      background: var(--bg-canvas);
+      position: sticky;
+      top: 0;
+    }
+
+    /* Quiz Bars */
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .bar-track {
+      flex: 1;
+      height: 10px;
+      background: var(--bg-subtle);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent-blue);
+      border-radius: 999px;
+      transition: width 0.2s ease;
+    }
+    .bar-fill.correct {
+      background: var(--status-green);
+    }
+
+    /* Chat & Logs */
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .log-item {
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-color);
+      font-size: 13px;
+    }
+    .log-item.system {
+      background: transparent;
+      border: none;
+      padding: 3px 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .log-item.urgent {
+      background: var(--status-amber-soft);
+      border-color: #f59e0b;
+    }
+
+    .form-grid {
+      display: grid;
+      gap: 12px;
+      max-width: 560px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-pill">
+          <span class="brand-sq">智</span>
+          <span id="hdrRoomName">信息科技课 · 1号机房</span>
+        </div>
+        <div class="room-meta">
+          <span class="ip-chip mono" id="hdrAddress" title="点击复制教师机局域网地址">127.0.0.1:29100</span>
+          <span class="badge badge-green mono" id="hdrOnline">在线 0 台</span>
+          <span class="badge badge-amber" id="hdrHands" style="display: none">举手 0 人</span>
+          <span class="badge badge-red" id="hdrBroadcastBadge" style="display: none">广播中</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn-primary" id="btnQuickBroadcast">开始屏幕广播</button>
+        <button class="btn-danger" id="btnQuickLock">全员黑屏肃静</button>
+        <button id="btnQuickFile">下发课件</button>
+        <button id="btnQuickRoll">随机点名</button>
+      </div>
+    </header>
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="wall">
+          <span>机房监控墙</span>
+          <span class="nav-count mono" id="navOnlineCount">0</span>
+        </button>
+        <button class="nav-item" data-view="broadcast">
+          <span>屏幕广播台</span>
+          <span class="nav-count" id="navBroadcastDot" style="display: none">LIVE</span>
+        </button>
+        <button class="nav-item" data-view="files">
+          <span>课件与作业</span>
+          <span class="nav-count mono" id="navSubCount">0</span>
+        </button>
+        <button class="nav-item" data-view="quiz">
+          <span>随堂快测</span>
+          <span class="nav-count mono" id="navQuizCount">0</span>
+        </button>
+        <button class="nav-item" data-view="chat">
+          <span>课堂消息与网址</span>
+        </button>
+        <button class="nav-item" data-view="control">
+          <span>管控与电源</span>
+          <span class="nav-count mono" id="navAlertCount" style="display: none">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <span>机房设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button id="btnSpawnDemo" title="在本机打开一个模拟学生端用于演示或联调">
+          + 本机双开一个学生端
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-area">
+      <!-- View 1: Monitor Wall -->
+      <section class="view active" id="view-wall">
+        <div class="toolbar-row">
+          <div class="toolbar-group">
+            <button class="btn-sm" id="btnSelectAll">全选在线</button>
+            <button class="btn-sm" id="btnClearSel">取消选择</button>
+            <span id="selStatus" style="font-size: 12.5px; color: var(--text-secondary)">未选中学生</span>
+            <button class="btn-sm" id="btnLockSelected" disabled>锁定所选</button>
+            <button class="btn-sm" id="btnUnlockSelected" disabled>解锁所选</button>
+            <button class="btn-sm" id="btnExportReport">导出考勤与成绩(CSV)</button>
+          </div>
+          <div class="toolbar-group">
+            <select id="filterSelect">
+              <option value="all">全部学生</option>
+              <option value="online">仅看在线</option>
+              <option value="hand">仅看举手</option>
+              <option value="submitted">已交作业</option>
+            </select>
+            <select id="colsSelect">
+              <option value="cols-3">每行 3 台</option>
+              <option value="cols-4" selected>每行 4 台</option>
+              <option value="cols-5">每行 5 台</option>
+              <option value="cols-6">每行 6 台</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="wall-scroll">
+          <div class="student-grid cols-4" id="studentGrid"></div>
+          <div class="empty-state panel" id="wallEmpty">
+            <h3>等待学生机连入课堂</h3>
+            <p>
+              学生端打开后会自动通过局域网发现本机（<span class="mono" id="emptyAddr"></span>），
+              也可以点击左下角“+ 本机双开一个学生端”立即在本机体验完整流程。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: Broadcast Studio -->
+      <section class="view" id="view-broadcast">
+        <div class="toolbar-row">
+          <div class="toolbar-group">
+            <select id="broadcastModeSelect">
+              <option value="fullscreen">学生端全屏锁定观看（推荐讲授）</option>
+              <option value="windowed">学生端窗口模式观看（方便边看边做）</option>
+            </select>
+            <select id="broadcastFpsSelect">
+              <option value="6">流畅省带宽 (6 FPS · 适合60台大机房)</option>
+              <option value="10" selected>标准教学 (10 FPS · 推荐)</option>
+              <option value="15">高清演示 (15 FPS · 代码演示)</option>
+            </select>
+            <button class="btn-sm" id="btnRefreshSources">刷新画面源</button>
+          </div>
+          <div class="toolbar-group">
+            <button class="btn-primary" id="btnStudioStart">开始广播所选画面</button>
+            <button class="btn-danger" id="btnStudioStop" style="display: none">停止广播</button>
+          </div>
+        </div>
+
+        <div class="broadcast-layout">
+          <div class="card-box">
+            <div class="card-head">
+              <span>选择要广播的屏幕或窗口</span>
+            </div>
+            <div class="card-body">
+              <div class="source-list" id="sourceList"></div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head">
+              <span id="studioPreviewTitle">广播画面预览</span>
+              <span class="badge badge-muted mono" id="studioStatusTag">未广播</span>
+            </div>
+            <div class="card-body" style="padding: 10px">
+              <div class="preview-stage">
+                <video id="broadcastPreviewVideo" autoplay muted playsinline></video>
+              </div>
+              <div style="font-size: 12.5px; color: var(--text-secondary)">
+                提示：也可以在“机房监控墙”中点击任意学生机，使用“将该生画面示范广播给全班”展示优秀编程/作品。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Files & Homework -->
+      <section class="view" id="view-files">
+        <div class="split-two">
+          <div class="card-box">
+            <div class="card-head">
+              <span>课件与素材一键下发</span>
+              <div class="toolbar-group">
+                <label style="font-size: 12px; font-weight: 400; display: flex; align-items: center; gap: 4px">
+                  <input type="checkbox" id="chkAutoOpen" /> 下发后自动打开
+                </label>
+                <button class="btn-primary btn-sm" id="btnDistributeFile">选择文件下发</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>文件名</th>
+                    <th>大小</th>
+                    <th>已接收</th>
+                    <th>下发时间</th>
+                  </tr>
+                </thead>
+                <tbody id="materialsTbody"></tbody>
+              </table>
+              <div class="empty-state" id="materialsEmpty">
+                <p>尚未下发课件。下发后会自动保存到每台学生机桌面“课堂资料”目录。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head">
+              <span>学生作业自动归档</span>
+              <div class="toolbar-group">
+                <button class="btn-sm" id="btnOpenSubmissions">打开归档目录</button>
+                <button class="btn-sm" id="btnPickSubmissionsDir">更改目录</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div style="font-size: 12px; color: var(--text-secondary)">
+                归档路径：<span class="mono" id="submissionsDirText"></span>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>座号 / 姓名</th>
+                    <th>归档文件名</th>
+                    <th>大小</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="submissionsTbody"></tbody>
+              </table>
+              <div class="empty-state" id="submissionsEmpty">
+                <p>暂无作业提交。学生提交后将自动按“班级_座号_姓名_文件名”重命名保存，防止覆盖。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 4: Live Quiz -->
+      <section class="view" id="view-quiz">
+        <div class="split-two">
+          <div class="card-box">
+            <div class="card-head"><span>发布随堂快测</span></div>
+            <div class="card-body">
+              <div class="field">
+                <label>题目内容</label>
+                <textarea id="quizQuestion" rows="3" placeholder="例如：在 Python 中，用于接收键盘输入的函数是？"></textarea>
+              </div>
+              <div class="field">
+                <label>题型</label>
+                <select id="quizType">
+                  <option value="single">单选题 (A/B/C/D)</option>
+                  <option value="multiple">多选题 (A/B/C/D)</option>
+                  <option value="boolean">判断题 (对/错)</option>
+                </select>
+              </div>
+              <div id="quizOptionsWrap" class="field">
+                <label>选项内容（每行一个）</label>
+                <input id="optA" placeholder="A 选项内容" value="input()" />
+                <input id="optB" placeholder="B 选项内容" value="print()" />
+                <input id="optC" placeholder="C 选项内容" value="scanf()" />
+                <input id="optD" placeholder="D 选项内容" value="read()" />
+              </div>
+              <div class="field">
+                <label>参考答案（可选，用于自动计算正确率，多选用逗号分隔如 A,C）</label>
+                <input id="quizCorrect" placeholder="例如：A 或 T" value="A" />
+              </div>
+              <div class="toolbar-group">
+                <button class="btn-primary" id="btnStartQuiz">向全班发布题目</button>
+                <button class="btn-danger" id="btnStopQuiz" style="display: none">结束答题</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head">
+              <span>实时作答统计</span>
+              <span class="badge badge-blue mono" id="quizStatBadge">暂无测验</span>
+            </div>
+            <div class="card-body" id="quizResultBody">
+              <div class="empty-state">
+                <p>在左侧发布一道信息科技课堂小测，学生端会立刻弹出答题卡片并在此实时统计正确率。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5: Chat & URL Push -->
+      <section class="view" id="view-chat">
+        <div class="split-two">
+          <div class="card-box">
+            <div class="card-head"><span>全班公告与消息记录</span></div>
+            <div class="card-body">
+              <div class="log-list" id="chatLogList"></div>
+              <div class="toolbar-group" style="padding-top: 8px; border-top: 1px solid var(--border-color)">
+                <input id="chatInput" style="flex: 1" placeholder="输入通知内容，回车发送给全班学生…" />
+                <label style="font-size: 12px; display: flex; align-items: center; gap: 4px">
+                  <input type="checkbox" id="chkUrgent" /> 弹窗置顶
+                </label>
+                <button class="btn-primary" id="btnSendChat">发送</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head"><span>一键推送学习网址 / 课堂肃静提示语</span></div>
+            <div class="card-body">
+              <div class="field">
+                <label>推送网址（学生端将自动用默认浏览器打开）</label>
+                <input id="pushUrlInput" placeholder="https://..." />
+                <input id="pushUrlTitle" placeholder="网址说明（可选，如：Python 在线练习平台）" />
+                <div>
+                  <button class="btn-primary btn-sm" id="btnPushUrl">推送给全班打开</button>
+                </div>
+              </div>
+
+              <hr style="width: 100%; border: none; border-top: 1px solid var(--border-color); margin: 8px 0" />
+
+              <div class="field">
+                <label>黑屏肃静时的全屏提示语</label>
+                <input id="lockMsgInput" value="请暂停操作，抬头看大屏听讲" />
+                <div class="toolbar-group">
+                  <button class="btn-danger btn-sm" id="btnLockWithMsg">按此提示全员肃静</button>
+                  <button class="btn-sm" id="btnUnlockAll">解除全员肃静</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5.5: Process Blacklist & Power / WOL -->
+      <section class="view" id="view-control">
+        <div class="split-two">
+          <!-- Left: Process & Game Window Blacklist -->
+          <div class="card-box">
+            <div class="card-head">
+              <span>进程与游戏窗口黑名单</span>
+              <span class="badge badge-muted" id="policyStateBadge">未启用</span>
+            </div>
+            <div class="card-body">
+              <div class="toolbar-row">
+                <label style="display:flex;align-items:center;gap:6px;font-weight:600">
+                  <input type="checkbox" id="chkPolicyEnabled" /> 开启黑名单巡检
+                </label>
+                <select id="selPolicyMode">
+                  <option value="warn">仅警告并上报教师端（温和）</option>
+                  <option value="kill">自动结束违规进程并上报（强管控）</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label>禁止运行的进程名（每行一个，如 steam.exe；已内置系统关键进程防误杀保护）</label>
+                <textarea id="txtBlockedProcs" rows="5" class="mono"></textarea>
+              </div>
+
+              <div class="field">
+                <label>禁止的窗口/游戏网页标题关键词（每行一个，如 4399、原神、小游戏）</label>
+                <textarea id="txtBlockedKeywords" rows="4"></textarea>
+              </div>
+
+              <div class="toolbar-group">
+                <button class="btn-primary btn-sm" id="btnApplyPolicy">保存并下发全班</button>
+                <button class="btn-sm" id="btnClearAlerts">清空告警记录</button>
+              </div>
+
+              <div style="border-top:1px solid var(--border-color);padding-top:10px;display:flex;flex-direction:column;gap:6px">
+                <strong style="font-size:12.5px">实时违规告警</strong>
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>学生</th>
+                      <th>命中内容</th>
+                      <th>处置</th>
+                    </tr>
+                  </thead>
+                  <tbody id="policyAlertsTbody"></tbody>
+                </table>
+                <div id="policyAlertsEmpty" style="font-size:12px;color:var(--text-muted)">暂无违规记录</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Remote Power & Wake-on-LAN -->
+          <div class="card-box">
+            <div class="card-head">
+              <span>远程关机 / 重启 &amp; WOL 局域网开机</span>
+            </div>
+            <div class="card-body">
+              <div class="panel" style="padding:10px;background:var(--bg-canvas);display:flex;flex-direction:column;gap:8px">
+                <strong style="font-size:12.5px">在线学生机批量电源管控（需二次确认）</strong>
+                <div class="toolbar-group">
+                  <span style="font-size:12px;color:var(--text-secondary)">倒计时(秒):</span>
+                  <input id="inpPowerDelay" type="number" min="5" max="300" value="15" style="width:74px" class="mono" />
+                  <span style="font-size:12px;color:var(--text-muted)" id="powerTargetHint">作用范围：全班在线学生</span>
+                </div>
+                <div class="toolbar-group">
+                  <button class="btn-danger btn-sm" id="btnPowerShutdown">远程关机</button>
+                  <button class="btn-amber btn-sm" id="btnPowerRestart">远程重启</button>
+                  <button class="btn-sm" id="btnPowerCancel">取消关机计划</button>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px">
+                <strong style="font-size:12.5px">WOL 局域网开机设备库（自动记录上线 MAC）</strong>
+                <button class="btn-success btn-sm" id="btnWakeAll">一键唤醒全部机器</button>
+              </div>
+
+              <div class="toolbar-group">
+                <input id="inpMacSeat" placeholder="座号 如 08" style="width:76px" />
+                <input id="inpMacName" placeholder="机器名(可选)" style="width:104px" />
+                <input id="inpMacAddr" placeholder="MAC 如 AA:BB:CC:DD:EE:FF" style="flex:1" class="mono" />
+                <button class="btn-sm" id="btnAddMac">登记 MAC</button>
+              </div>
+
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>座号 / 主机</th>
+                    <th>MAC 地址</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="wolMachinesTbody"></tbody>
+              </table>
+              <div id="wolMachinesEmpty" style="font-size:12px;color:var(--text-muted)">
+                学生机上线一次后会自动登记 MAC 地址，也可在上方手动录入。需确保学生机 BIOS 与网卡已开启 Wake-on-LAN。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 6: Settings & Batch Deployment -->
+      <section class="view" id="view-settings">
+        <div class="split-two">
+          <div class="card-box">
+            <div class="card-head"><span>机房课堂参数配置</span></div>
+            <div class="card-body">
+              <div class="form-grid">
+                <div class="field">
+                  <label>教室 / 课程名称（局域网广播名称）</label>
+                  <input id="setRoomName" />
+                </div>
+                <div class="field">
+                  <label>教师姓名</label>
+                  <input id="setTeacherName" />
+                </div>
+                <div class="field">
+                  <label>学生机应急解锁密码（至少 4 位，防止断网误锁）</label>
+                  <input id="setUnlockPass" />
+                </div>
+                <div class="field">
+                  <label>监控墙缩略图刷新间隔（毫秒）</label>
+                  <select id="setThumbInterval">
+                    <option value="1500">1.5 秒（较实时，适合 30 台以内）</option>
+                    <option value="2500">2.5 秒（推荐，适合 40–60 台机房）</option>
+                    <option value="4000">4.0 秒（极致省带宽）</option>
+                  </select>
+                </div>
+                <div>
+                  <button class="btn-primary" id="btnSaveSettings">保存设置</button>
+                </div>
+                <div class="panel" style="padding: 12px; font-size: 12.5px; color: var(--text-secondary)">
+                  <strong>Win10 / Win11 防火墙提示：</strong><br />
+                  首次在教师机启动时请点击“允许访问专用网络”；或右键 <span class="mono">scripts/allow-firewall.bat</span> 以管理员身份运行放行 TCP 29100 与 UDP 29101。
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head"><span>学生机批量部署助手（50台机房省力方案）</span></div>
+            <div class="card-body">
+              <div class="panel" style="padding: 12px; background: var(--bg-canvas); display:flex; flex-direction:column; gap:8px">
+                <strong style="font-size:13px">方式 A：学生机浏览器打开局域网下载中心</strong>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <input id="deployDownloadUrl" readonly class="mono" style="flex:1" />
+                  <button class="btn-primary btn-sm" id="btnCopyDownloadUrl">复制网址</button>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">
+                  当前分发的安装包：<span class="mono" id="deployInstallerPath">未配置</span>
+                </div>
+                <div class="toolbar-group">
+                  <button class="btn-sm" id="btnPickInstaller">选择学生端 .exe 文件</button>
+                  <button class="btn-success btn-sm" id="btnExportDeployBat">导出 deploy-student.bat</button>
+                </div>
+              </div>
+
+              <div class="panel" style="padding: 12px; font-size: 12.5px; color: var(--text-secondary); line-height: 1.7">
+                <strong>方式 B：保护卡同传 / 老极域一键分发</strong><br />
+                1. 有保护卡/还原卡：在 1 台母机运行导出的 <span class="mono">deploy-student.bat</span>（自动安装到 D 盘避开还原卡、创建桌面快捷方式、设开机自启并连本机），再用保护卡“差异同传”同步全机房。<br />
+                2. 有老极域：用老极域把 <span class="mono">deploy-student.bat</span> 分发并远程执行，全班 1 分钟自动装完。<br />
+                3. 学生机自动从计算机名（如 <span class="mono">PC-08</span>）或 IP 末段识别默认座号，无需手工逐台填写。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Drawer: Single Student Inspector -->
+      <aside class="drawer" id="studentDrawer">
+        <div class="drawer-head">
+          <strong id="drawerTitle">学生机详情</strong>
+          <button class="btn-ghost btn-sm" id="btnCloseDrawer">关闭</button>
+        </div>
+        <div class="drawer-body">
+          <div class="drawer-preview">
+            <img id="drawerImg" alt="学生高清画面" style="display: none" />
+            <span id="drawerPlaceholder" style="color: #94a3b8; font-size: 12.5px">等待学生屏幕画面…</span>
+          </div>
+
+          <div class="kv-list" id="drawerMeta"></div>
+
+          <div class="drawer-actions">
+            <button class="btn-primary btn-sm" id="btnDrawerDemo">全班示范该生屏幕</button>
+            <button class="btn-danger btn-sm" id="btnDrawerLock">单独锁屏</button>
+            <button class="btn-amber btn-sm" id="btnDrawerAckHand">回应举手</button>
+            <button class="btn-sm" id="btnDrawerSendFile">单独下发文件</button>
+            <button class="btn-sm" id="btnDrawerRestart">远程重启该机</button>
+            <button class="btn-danger btn-sm" id="btnDrawerShutdown">远程关机该机</button>
+          </div>
+
+          <div class="field">
+            <label>单独发送私信给该学生</label>
+            <div style="display: flex; gap: 6px">
+              <input id="drawerMsgInput" style="flex: 1" placeholder="输入指导意见…" />
+              <button class="btn-primary btn-sm" id="btnDrawerSendMsg">发送</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <canvas id="captureCanvas" style="display: none"></canvas>
+
+  <script src="./teacher.js"></script>
+</body>
+</html>

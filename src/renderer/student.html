@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>智课通 ClassDeck · 学生端</title>
+  <link rel="stylesheet" href="./styles/common.css" />
+  <style>
+    body {
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Compact floating pill bar */
+    .compact-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      height: 100%;
+      padding: 0 12px;
+      background: var(--bg-sidebar);
+      color: #ffffff;
+      gap: 8px;
+    }
+    body.compact .compact-bar {
+      display: flex;
+    }
+    body.compact .full-shell {
+      display: none;
+    }
+    .compact-bar button {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .compact-bar button.raised {
+      background: var(--status-amber);
+      border-color: var(--status-amber);
+    }
+
+    /* Full student panel */
+    .full-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+    .stu-header {
+      background: var(--bg-sidebar);
+      color: #ffffff;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .stu-header h1 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+    .stu-header .sub {
+      font-size: 11.5px;
+      color: var(--text-on-dark-muted);
+    }
+    .header-btns {
+      display: flex;
+      gap: 6px;
+    }
+    .header-btns button {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--border-color);
+      background: var(--bg-canvas);
+    }
+    .tab-btn {
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      padding: 9px 4px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .tab-btn.active {
+      color: var(--accent-blue);
+      border-bottom-color: var(--accent-blue);
+      background: var(--bg-surface);
+      font-weight: 600;
+    }
+
+    .tab-pane {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .room-item {
+      border: 1px solid var(--border-color);
+      border-radius: 7px;
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-canvas);
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: 8px;
+      padding: 20px 14px;
+      text-align: center;
+      background: var(--bg-canvas);
+      cursor: pointer;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+    }
+
+    .quiz-box {
+      border: 1px solid var(--accent-blue);
+      background: var(--accent-blue-soft);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .quiz-opt {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      border: 1px solid var(--border-color);
+      padding: 7px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item-row {
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .msg-bubble {
+      border: 1px solid var(--border-color);
+      background: var(--bg-canvas);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+    }
+    .msg-bubble.self {
+      background: var(--accent-blue-soft);
+      border-color: #bfd4fa;
+    }
+    .msg-bubble.urgent {
+      background: var(--status-amber-soft);
+      border-color: #f59e0b;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <!-- Compact Floating Bar -->
+  <div class="compact-bar">
+    <div style="display:flex;align-items:center;gap:7px;min-width:0">
+      <span class="dot dot-gray" id="cmpDot"></span>
+      <span id="cmpTitle" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">未连接</span>
+    </div>
+    <div style="display:flex;gap:5px">
+      <button id="btnCmpHand">举手</button>
+      <button id="btnExpand">展开</button>
+    </div>
+  </div>
+
+  <!-- Full Panel -->
+  <div class="full-shell">
+    <header class="stu-header">
+      <div style="min-width:0">
+        <h1 id="stuHeaderTitle">智课通 · 学生端</h1>
+        <div class="sub" id="stuHeaderSub">未连接教室</div>
+      </div>
+      <div class="header-btns">
+        <button class="btn-sm" id="btnCompact" title="收起为右上角悬浮条">收起</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="connect">教室</button>
+      <button class="tab-btn" data-tab="homework">交作业</button>
+      <button class="tab-btn" data-tab="materials">课件</button>
+      <button class="tab-btn" data-tab="messages">消息</button>
+    </div>
+
+    <!-- Tab 1: Connect & Status & Quiz -->
+    <section class="tab-pane active" id="tab-connect">
+      <div id="activeQuizWrap" style="display: none"></div>
+
+      <div class="panel" style="padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:13px">我的签到信息</strong>
+          <span class="badge badge-muted" id="connBadge">未连线</span>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label>班级</label>
+            <input id="inpClass" placeholder="如：七年级1班" />
+          </div>
+          <div class="field">
+            <label>座号 / 学号</label>
+            <input id="inpSeat" placeholder="如：08" />
+          </div>
+        </div>
+        <div class="field">
+          <label>姓名</label>
+          <div style="display:flex;gap:6px">
+            <input id="inpName" style="flex:1" placeholder="输入真实姓名" />
+            <button class="btn-sm" id="btnSaveProfile">保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Hand Raise when connected -->
+      <div class="panel" id="connectedTools" style="padding: 12px; display: none; flex-direction: column; gap: 8px">
+        <div style="display:flex;gap:6px">
+          <input id="handNoteInput" style="flex:1" placeholder="举手说明（可选，如：第3行代码报错）" />
+          <button class="btn-amber btn-sm" id="btnRaiseHand">举手提问</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-secondary)">
+          <span id="connRoomInfo"></span>
+          <button class="btn-sm" id="btnDisconnect">断开连接</button>
+        </div>
+      </div>
+
+      <!-- LAN Discovery & Manual Connect -->
+      <div class="panel" id="connectPanel" style="padding: 12px; display: flex; flex-direction: column; gap: 10px">
+        <strong style="font-size:13px">局域网自动发现的教室</strong>
+        <div class="item-list" id="discoveredRoomsList">
+          <div style="font-size:12px;color:var(--text-muted)">正在扫描局域网内的教师机…</div>
+        </div>
+
+        <div style="border-top:1px solid var(--border-color);padding-top:10px;display:flex;flex-direction:column;gap:6px">
+          <label style="font-size:12px;color:var(--text-secondary);font-weight:600">或手动输入教师机 IP</label>
+          <div style="display:flex;gap:6px">
+            <input id="inpHost" style="flex:1" placeholder="教师机 IP，如 192.168.1.10" value="127.0.0.1" />
+            <input id="inpPort" style="width:74px" class="mono" value="29100" />
+            <button class="btn-primary btn-sm" id="btnManualConnect">加入</button>
+          </div>
+        </div>
+      </div>
+
+      <label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px">
+        <input type="checkbox" id="chkAutoLaunch" /> Win10 开机自动启动学生端
+      </label>
+    </section>
+
+    <!-- Tab 2: Homework -->
+    <section class="tab-pane" id="tab-homework">
+      <div class="dropzone" id="homeworkDropzone">
+        <div style="font-weight:600;margin-bottom:4px">拖拽作业文件到此处，或点击选择文件</div>
+        <div style="font-size:12px;color:var(--text-muted)">
+          支持 .py / .sb3 / .html / .docx / 图片 / 压缩包，提交后自动按“班级_座号_姓名”归档
+        </div>
+      </div>
+      <div>
+        <strong style="font-size:12.5px">本节课已提交记录</strong>
+        <div class="item-list" id="submissionList" style="margin-top:8px"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Materials -->
+    <section class="tab-pane" id="tab-materials">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:12.5px">老师下发的课件与素材</strong>
+        <button class="btn-sm" id="btnOpenDownloadDir">打开文件夹</button>
+      </div>
+      <div class="item-list" id="materialList"></div>
+    </section>
+
+    <!-- Tab 4: Messages -->
+    <section class="tab-pane" id="tab-messages">
+      <div class="item-list" id="msgList" style="flex:1;overflow-y:auto"></div>
+      <div style="display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--border-color)">
+        <input id="stuChatInput" style="flex:1" placeholder="给老师发消息提问…" />
+        <button class="btn-primary btn-sm" id="btnStuSendChat">发送</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <video id="thumbVideo" autoplay muted playsinline style="display: none"></video>
+  <canvas id="thumbCanvas" style="display: none"></canvas>
+
+  <script src="./student.js"></script>
+</body>
+</html>

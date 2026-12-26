@@ -1,0 +1,24 @@
+{
+  "name": "classdeck",
+  "version": "1.0.0",
+  "description": "智课通 ClassDeck - 信息科技课机房 Windows 教师端与学生端教学管理系统",
+  "main": "dist/src/main/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "start": "npm run build && electron .",
+    "start:teacher": "npm run build && electron . --mode=teacher",
+    "start:student": "npm run build && electron . --mode=student",
+    "test": "npm run build && node --test dist/tests/core.test.js",
+    "dist:win": "npm run build && electron-builder --win --x64"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.14",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.8.2"
+  }
+}
