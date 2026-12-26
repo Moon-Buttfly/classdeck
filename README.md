@@ -1,5 +1,9 @@
 # 智课通 ClassDeck · 信息科技课机房教学系统
 
+[![Latest Release](https://img.shields.io/github/v/release/Moon-Buttfly/classdeck?label=最新版本下载&color=1d5fd6)](https://github.com/Moon-Buttfly/classdeck/releases)
+
+> **直接下载各历史版本安装包（Win10 / Win11 64位，免登录）**：👉 [GitHub Releases 下载页](https://github.com/Moon-Buttfly/classdeck/releases)
+
 专为中小学及职校 **Windows 10 / Windows 11 计算机房** 打造的纯局域网桌面教学软件，包含**教师端（Teacher）**与**学生端（Student）**，无需外网、无需额外部署数据库。
 
 > 适配典型机房环境：**Win11 教师机 + Win10 学生机** 混合组网（自动过滤 WSL / Hyper-V / VMware 等虚拟网卡，优先匹配物理局域网 IP，并自动缩放高分屏画面）。
