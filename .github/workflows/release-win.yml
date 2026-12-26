@@ -34,7 +34,7 @@ jobs:
         run: npm test
 
       - name: Package Win64 Portable & Setup EXE
-        run: npx electron-builder --win --x64 --config electron-builder.json
+        run: npx electron-builder --win --x64 --publish never --config electron-builder.json
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4

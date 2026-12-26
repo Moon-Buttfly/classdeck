@@ -1,6 +1,7 @@
 {
   "name": "classdeck",
   "version": "1.0.0",
+  "author": "Moon-Buttfly",
   "description": "智课通 ClassDeck - 信息科技课机房 Windows 教师端与学生端教学管理系统",
   "main": "dist/src/main/index.js",
   "scripts": {
