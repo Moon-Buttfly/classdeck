@@ -33,8 +33,10 @@ jobs:
       - name: Build and run automated tests
         run: npm test
 
-      - name: Package Win64 Portable & Setup EXE
-        run: npx electron-builder --win --x64 --publish never --config electron-builder.json
+      - name: Package Win64 Green ZIP, Portable & Setup EXE
+        run: |
+          npx electron-builder --win --x64 --publish never --config electron-builder.json
+          tar.exe -a -c -f release/ClassDeck-Green-Win64.zip -C release/win-unpacked .
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
