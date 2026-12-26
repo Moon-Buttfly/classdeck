@@ -39,7 +39,20 @@ import {
   sendWolPacket,
 } from '../shared/utils';
 import { TeacherDiscoveryBroadcaster } from './discovery';
+import { LicenseManager, LicenseStatus } from './license';
 import { DEFAULT_PROCESS_POLICY } from './win-control';
+
+export interface RosterEntry {
+  seatNo: string;
+  name: string;
+}
+
+export interface RosterAuditResult {
+  total: number;
+  presentCount: number;
+  absentList: RosterEntry[];
+  missingHomeworkList: Array<RosterEntry & { studentId?: string; online: boolean }>;
+}
 
 export interface TeacherServerOptions {
   port?: number;
@@ -50,6 +63,8 @@ export interface TeacherServerOptions {
   unlockPasscode?: string;
   submissionsDir?: string;
   dataDir?: string;
+  licenseStorePath?: string;
+  machineCodeOverride?: string;
   clientInstallerPath?: string;
   maxUploadBytes?: number;
 }
@@ -73,6 +88,9 @@ export class TeacherClassroomServer extends EventEmitter {
   private readonly chatLogs: ChatLogEntry[] = [];
   private readonly policyAlerts: PolicyAlertRecord[] = [];
   private readonly savedMachines = new Map<string, SavedMachineRecord>();
+  private readonly licenseManager: LicenseManager;
+  private roster: RosterEntry[] = [];
+  private brandLabel = '';
   private readonly quizResponses = new Map<
     string,
     Map<string, { answers: string[]; submittedAt: number }>
@@ -124,6 +142,10 @@ export class TeacherClassroomServer extends EventEmitter {
     this.machinesFilePath = path.join(dataDir, 'machines-wol.json');
     this.clientInstallerPath = options.clientInstallerPath ?? this.detectDefaultClientInstaller();
     this.maxUploadBytes = options.maxUploadBytes ?? 200 * 1024 * 1024;
+    this.licenseManager = new LicenseManager({
+      storePath: options.licenseStorePath,
+      machineCode: options.machineCodeOverride,
+    });
     this.loadSavedMachines();
   }
 
@@ -166,6 +188,7 @@ export class TeacherClassroomServer extends EventEmitter {
     unlockPasscode?: string;
     submissionsDir?: string;
     clientInstallerPath?: string;
+    brandLabel?: string;
     thumbIntervalMs?: number;
   }): void {
     if (patch.roomName !== undefined && patch.roomName.trim()) {
@@ -182,6 +205,9 @@ export class TeacherClassroomServer extends EventEmitter {
     }
     if (patch.clientInstallerPath !== undefined) {
       this.clientInstallerPath = patch.clientInstallerPath.trim();
+    }
+    if (patch.brandLabel !== undefined && this.licenseManager.hasFeature('white_label')) {
+      this.brandLabel = patch.brandLabel.trim().slice(0, 40);
     }
     if (patch.thumbIntervalMs !== undefined && patch.thumbIntervalMs >= 500) {
       this.thumbIntervalMs = patch.thumbIntervalMs;
@@ -325,7 +351,106 @@ export class TeacherClassroomServer extends EventEmitter {
       savedMachines: Array.from(this.savedMachines.values()).sort((a, b) =>
         a.seatNo.localeCompare(b.seatNo, 'zh-CN', { numeric: true }),
       ),
+      license: this.licenseManager.getStatus(),
+      brandLabel: this.brandLabel,
+      rosterAudit: this.getRosterAudit(),
     };
+  }
+
+  getLicenseStatus(): LicenseStatus {
+    return this.licenseManager.getStatus();
+  }
+
+  activateLicense(code: string): LicenseStatus {
+    const status = this.licenseManager.activate(code);
+    if (status.active) {
+      this.addSystemLog(`已激活专业版授权：${status.holder} (${status.licenseId})`);
+      this.emitState();
+    }
+    return status;
+  }
+
+  deactivateLicense(): LicenseStatus {
+    const status = this.licenseManager.deactivate();
+    this.brandLabel = '';
+    this.addSystemLog('已清除专业版授权，切换回开源免费版');
+    this.emitState();
+    return status;
+  }
+
+  importRosterText(rawText: string): { ok: boolean; count: number; error?: string } {
+    if (!this.licenseManager.hasFeature('roster_check')) {
+      return { ok: false, count: 0, error: '花名册智能核对与未交催交为专业版 (Pro) 功能，请先激活授权' };
+    }
+    const entries: RosterEntry[] = [];
+    const seen = new Set<string>();
+    for (const rawLine of (rawText || '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || /^座号|^学号|^seat/i.test(line)) continue;
+      const parts = line.split(/[,，\t\s]+/).map((s) => s.trim()).filter(Boolean);
+      if (parts.length < 2) continue;
+      const seatNo = parts[0].replace(/号$/, '');
+      const name = parts[1];
+      const key = `${seatNo}|${name}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        entries.push({ seatNo, name });
+      }
+    }
+    this.roster = entries;
+    this.addSystemLog(`已导入班级花名册：共 ${entries.length} 人`);
+    this.emitState();
+    return { ok: true, count: entries.length };
+  }
+
+  getRosterAudit(): RosterAuditResult {
+    const allStudents = Array.from(this.students.values());
+    const absentList: RosterEntry[] = [];
+    const missingHomeworkList: Array<RosterEntry & { studentId?: string; online: boolean }> = [];
+    let presentCount = 0;
+
+    for (const entry of this.roster) {
+      const matched = allStudents.find(
+        (s) =>
+          s.name === entry.name ||
+          s.seatNo.replace(/^0+/, '') === entry.seatNo.replace(/^0+/, ''),
+      );
+      if (!matched || !matched.online) {
+        absentList.push(entry);
+        missingHomeworkList.push({ ...entry, studentId: matched?.studentId, online: false });
+      } else {
+        presentCount += 1;
+        if (matched.submissionCount <= 0) {
+          missingHomeworkList.push({ ...entry, studentId: matched.studentId, online: true });
+        }
+      }
+    }
+
+    return {
+      total: this.roster.length,
+      presentCount,
+      absentList,
+      missingHomeworkList,
+    };
+  }
+
+  remindMissingHomework(customText?: string): { ok: boolean; sentCount: number; error?: string } {
+    if (!this.licenseManager.hasFeature('roster_check')) {
+      return { ok: false, sentCount: 0, error: '未交作业一键催交为专业版 (Pro) 功能，请先激活授权' };
+    }
+    const audit = this.getRosterAudit();
+    const targetIds = audit.missingHomeworkList
+      .filter((m) => m.online && m.studentId)
+      .map((m) => m.studentId!);
+    const text = customText?.trim() || '提醒：本节课作业尚未收到你的提交，请抓紧完成后点击“交作业”上传！';
+    for (const id of targetIds) {
+      this.sendTeacherChat(text, { targetStudentId: id, urgent: true });
+    }
+    if (targetIds.length > 0) {
+      this.addSystemLog(`已向 ${targetIds.length} 名未交作业的在线学生发送弹窗催交提醒`);
+      this.emitState();
+    }
+    return { ok: true, sentCount: targetIds.length };
   }
 
   updateProcessPolicy(next: Partial<ProcessPolicy>): ProcessPolicy {

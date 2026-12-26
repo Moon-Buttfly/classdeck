@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {
+  ALL_PRO_FEATURES,
+  LicenseManager,
+  signLicensePayload,
+  verifyLicenseCode,
+} from '../src/core/license';
 import { StudentClassroomClient } from '../src/core/student-client';
 import { TeacherClassroomServer } from '../src/core/teacher-server';
 import {
@@ -147,6 +154,67 @@ test('Public IPv4 block ranges exclude all private LAN/loopback IPs and proxy ov
   assert.ok(override.endsWith('<local>'));
 });
 
+test('Ed25519 offline license signing, verification, tamper rejection, machine binding and expiry', () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+
+  const machine = 'A7F2-9C14-3B8E';
+  const validCode = signLicensePayload(
+    {
+      v: 1,
+      id: 'CD-2026-TEST01',
+      holder: '第一实验中学·1号机房',
+      tier: 'pro',
+      machine,
+      features: [...ALL_PRO_FEATURES],
+      issuedAt: '2026-12-26',
+      expiresAt: '2027-12-26',
+    },
+    privateKey,
+  );
+
+  // Valid activation
+  const okStatus = verifyLicenseCode(validCode, machine, publicKey, new Date('2026-12-27T00:00:00Z'));
+  assert.equal(okStatus.active, true);
+  assert.equal(okStatus.tier, 'pro');
+  assert.equal(okStatus.holder, '第一实验中学·1号机房');
+
+  // Wrong machine rejected
+  const wrongMachine = verifyLicenseCode(validCode, '1111-2222-3333', publicKey, new Date('2026-12-27T00:00:00Z'));
+  assert.equal(wrongMachine.active, false);
+  assert.ok(wrongMachine.reason?.includes('不匹配'));
+
+  // Tampered payload rejected
+  const parts = validCode.split('.');
+  const tampered = `${parts[0]}.${parts[1].slice(0, -2)}AA.${parts[2]}`;
+  const tamperedRes = verifyLicenseCode(tampered, machine, publicKey);
+  assert.equal(tamperedRes.active, false);
+
+  // Expired license falls back to free tier
+  const expiredRes = verifyLicenseCode(validCode, machine, publicKey, new Date('2028-01-01T00:00:00Z'));
+  assert.equal(expiredRes.active, false);
+  assert.equal(expiredRes.expired, true);
+
+  // Persistence round-trip via LicenseManager
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'classdeck-lic-'));
+  try {
+    const storePath = path.join(tmpDir, 'lic.json');
+    const mgr1 = new LicenseManager({ storePath, publicKeyPem: publicKey, machineCode: machine });
+    assert.equal(mgr1.hasFeature('roster_check'), false);
+    const act = mgr1.activate(validCode);
+    assert.equal(act.active, true);
+    assert.equal(mgr1.hasFeature('roster_check'), true);
+
+    const mgr2 = new LicenseManager({ storePath, publicKeyPem: publicKey, machineCode: machine });
+    assert.equal(mgr2.getStatus().active, true);
+    assert.equal(mgr2.getStatus().holder, '第一实验中学·1号机房');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('End-to-end classroom flow: discovery, register, lock, broadcast, demo relay, files, homework, quiz', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'classdeck-e2e-'));
   const submissionsDir = path.join(tmpRoot, 'submissions');
@@ -171,6 +239,8 @@ test('End-to-end classroom flow: discovery, register, lock, broadcast, demo rela
     unlockPasscode: '2026',
     submissionsDir,
     dataDir: path.join(tmpRoot, 'data'),
+    licenseStorePath: path.join(tmpRoot, 'teacher-lic.json'),
+    machineCodeOverride: 'AABB-CCDD-EEFF',
     clientInstallerPath: fakeInstaller,
   });
 
@@ -364,6 +434,10 @@ test('End-to-end classroom flow: discovery, register, lock, broadcast, demo rela
     // Safety guardrail: disconnecting student client automatically clears local internet block
     stu1.disconnect();
     assert.equal(stu1.getSnapshot().internetBlocked, false);
+
+    // 12. Pro feature gate: roster import blocked before activation
+    const blockedRoster = teacher.importRosterText('01,林知行\n02,陈思远');
+    assert.equal(blockedRoster.ok, false);
   } finally {
     await stu1.stop();
     await stu2.stop();

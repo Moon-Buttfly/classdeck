@@ -58,6 +58,12 @@ const api = {
     pickClientInstaller: () => ipcRenderer.invoke('teacher:pick-client-installer'),
     exportDeployScript: () => ipcRenderer.invoke('teacher:export-deploy-script'),
     exportReportCsv: () => ipcRenderer.invoke('teacher:export-report-csv'),
+    getLicenseStatus: () => ipcRenderer.invoke('teacher:license-status'),
+    activateLicense: (code: string) => ipcRenderer.invoke('teacher:license-activate', code),
+    deactivateLicense: () => ipcRenderer.invoke('teacher:license-deactivate'),
+    importRosterText: (rawText: string) => ipcRenderer.invoke('teacher:import-roster', rawText),
+    remindMissingHomework: (customText?: string) =>
+      ipcRenderer.invoke('teacher:remind-missing-homework', customText),
     onState: (cb: (state: unknown) => void) => {
       const listener = (_e: Electron.IpcRendererEvent, state: unknown) => cb(state);
       ipcRenderer.on('teacher:state', listener);

@@ -597,6 +597,68 @@
     showToast('已解除全员肃静');
   });
 
+  // License Modal & Pro features
+  function openLicenseModal() {
+    $('licErrorText').textContent = '';
+    $('licenseModal').classList.add('open');
+  }
+
+  $('btnLicenseModal').addEventListener('click', openLicenseModal);
+  $('btnCloseLicenseModal').addEventListener('click', () => $('licenseModal').classList.remove('open'));
+  $('licenseModal').addEventListener('click', (e) => {
+    if (e.target === $('licenseModal')) $('licenseModal').classList.remove('open');
+  });
+
+  $('btnCopyMachineCode').addEventListener('click', () => {
+    const code = $('licMachineCode').textContent || '';
+    navigator.clipboard?.writeText(code).catch(() => {});
+    showToast(`已复制教师机机器码：${code}`);
+  });
+
+  $('btnActivateLicense').addEventListener('click', async () => {
+    const code = $<HTMLTextAreaElement>('txtLicenseCode').value.trim();
+    if (!code) {
+      $('licErrorText').textContent = '请粘贴授权码';
+      return;
+    }
+    const res = await api.activateLicense(code);
+    if (res?.active) {
+      $('licErrorText').textContent = '';
+      $<HTMLTextAreaElement>('txtLicenseCode').value = '';
+      showToast(`专业版激活成功：${res.holder}`);
+      $('licenseModal').classList.remove('open');
+    } else {
+      $('licErrorText').textContent = res?.reason || '授权码无效';
+    }
+  });
+
+  $('btnDeactivateLicense').addEventListener('click', async () => {
+    if (!window.confirm('确认清除本机专业版授权并切回开源免费版？')) return;
+    await api.deactivateLicense();
+    showToast('已清除本机专业版授权');
+  });
+
+  $('btnImportRoster').addEventListener('click', async () => {
+    const raw = $<HTMLTextAreaElement>('txtRosterInput').value.trim();
+    const res = await api.importRosterText(raw);
+    if (!res.ok) {
+      showToast(res.error || '需要专业版授权');
+      openLicenseModal();
+      return;
+    }
+    showToast(`已导入花名册共 ${res.count} 人`);
+  });
+
+  $('btnRemindMissing').addEventListener('click', async () => {
+    const res = await api.remindMissingHomework();
+    if (!res.ok) {
+      showToast(res.error || '需要专业版授权');
+      openLicenseModal();
+      return;
+    }
+    showToast(res.sentCount > 0 ? `已向 ${res.sentCount} 名未交作业同学弹窗催交` : '目前没有需要催交的在线同学');
+  });
+
   // Settings & Batch Deployment & Report Export
   $('btnExportReport').addEventListener('click', async () => {
     const saved = await api.exportReportCsv();
@@ -628,6 +690,7 @@
       roomName: $<HTMLInputElement>('setRoomName').value.trim(),
       teacherName: $<HTMLInputElement>('setTeacherName').value.trim(),
       unlockPasscode: $<HTMLInputElement>('setUnlockPass').value.trim(),
+      brandLabel: $<HTMLInputElement>('setBrandLabel').value.trim(),
       thumbIntervalMs: Number($<HTMLSelectElement>('setThumbInterval').value),
     });
     showToast('机房课堂设置已保存');
@@ -637,7 +700,9 @@
   function renderAll() {
     if (!state) return;
     const addrText = `${state.address.primaryIp}:${state.address.port}`;
-    $('hdrRoomName').textContent = state.address.roomName;
+    $('hdrRoomName').textContent = state.brandLabel
+      ? `${state.brandLabel} · ${state.address.roomName}`
+      : state.address.roomName;
     $('hdrAddress').textContent = addrText;
     $('emptyAddr').textContent = addrText;
 
@@ -689,6 +754,41 @@
     if (document.activeElement !== setPass) setPass.value = state.address.unlockPasscode;
     const setInt = $<HTMLSelectElement>('setThumbInterval');
     if (document.activeElement !== setInt) setInt.value = String(state.thumbIntervalMs);
+    const setBrand = $<HTMLInputElement>('setBrandLabel');
+    if (document.activeElement !== setBrand) setBrand.value = state.brandLabel || '';
+    setBrand.disabled = !state.license?.active;
+
+    if (state.license) {
+      const lic = state.license;
+      $('licMachineCode').textContent = lic.machineCode || '----';
+      $('sidebarLicenseText').textContent = lic.active
+        ? `${lic.tier === 'school' ? '校级版' : '专业版'} · 已激活`
+        : '开源免费版（点此激活）';
+      $('sidebarLicenseBadge').textContent = lic.active ? '已激活' : 'PRO';
+      $('licModalStatusBadge').textContent = lic.active
+        ? `${lic.tier === 'school' ? '校级版' : '专业版'} 已激活`
+        : lic.expired
+          ? '授权已到期'
+          : '开源免费版';
+      $('licModalStatusBadge').className = lic.active
+        ? 'badge badge-green'
+        : lic.expired
+          ? 'badge badge-red'
+          : 'badge badge-muted';
+      $('licHolderRow').style.display = lic.active ? 'flex' : 'none';
+      $('licHolderInfo').textContent = `${lic.holder} · ${lic.expiresAt || '永久有效'}`;
+      $('btnDeactivateLicense').style.display = lic.active ? 'inline-flex' : 'none';
+    }
+
+    if (state.rosterAudit) {
+      const ra = state.rosterAudit;
+      if (ra.total === 0) {
+        $('rosterSummaryText').textContent = '未导入花名册';
+      } else {
+        const missingOnline = ra.missingHomeworkList.filter((m: any) => m.online).length;
+        $('rosterSummaryText').textContent = `花名册 ${ra.total} 人 · 实到 ${ra.presentCount} 人 · 缺勤 ${ra.absentList.length} 人 · 在线未交作业 ${missingOnline} 人`;
+      }
+    }
 
     $<HTMLInputElement>('deployDownloadUrl').value = state.address.downloadPageUrl || '';
     $('deployInstallerPath').textContent = state.address.hasClientInstaller

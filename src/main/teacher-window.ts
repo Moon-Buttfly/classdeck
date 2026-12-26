@@ -248,6 +248,17 @@ export async function createTeacherApp(options: { port?: number } = {}): Promise
       fs.writeFileSync(res.filePath, server.exportClassroomReportCsv(), 'utf8');
       return res.filePath;
     });
+    ipcMain.handle('teacher:license-status', () => server.getLicenseStatus());
+    ipcMain.handle('teacher:license-activate', (_e, code: string) =>
+      server.activateLicense(code),
+    );
+    ipcMain.handle('teacher:license-deactivate', () => server.deactivateLicense());
+    ipcMain.handle('teacher:import-roster', (_e, rawText: string) =>
+      server.importRosterText(rawText),
+    );
+    ipcMain.handle('teacher:remind-missing-homework', (_e, customText?: string) =>
+      server.remindMissingHomework(customText),
+    );
     ipcMain.handle('teacher:spawn-demo-student', () => {
       const info = server.getAddressInfo();
       const seat = String(Math.floor(Math.random() * 45) + 1).padStart(2, '0');
