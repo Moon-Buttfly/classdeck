@@ -41,6 +41,7 @@ jobs:
         with:
           name: classdeck-win64-builds
           path: |
+            release/ClassDeck-Green-Win64.zip
             release/ClassDeck-Portable-Win64.exe
             release/ClassDeck-Setup-Win64.exe
             scripts/allow-firewall.bat
@@ -52,6 +53,7 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            release/ClassDeck-Green-Win64.zip
             release/ClassDeck-Portable-Win64.exe
             release/ClassDeck-Setup-Win64.exe
             scripts/allow-firewall.bat

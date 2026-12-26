@@ -9,9 +9,20 @@
     "!dist/src/**/*.map",
     "package.json"
   ],
+  "extraFiles": [
+    {
+      "from": "scripts/green-pack",
+      "to": ".",
+      "filter": ["*.bat"]
+    }
+  ],
   "win": {
     "signAndEditExecutable": false,
     "target": [
+      {
+        "target": "zip",
+        "arch": ["x64"]
+      },
       {
         "target": "portable",
         "arch": ["x64"]
@@ -21,6 +32,9 @@
         "arch": ["x64"]
       }
     ]
+  },
+  "zip": {
+    "artifactName": "ClassDeck-Green-Win64.zip"
   },
   "portable": {
     "artifactName": "ClassDeck-Portable-Win64.exe"
