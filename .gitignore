@@ -6,3 +6,6 @@ private-keys/
 *.log
 .DS_Store
 Thumbs.db
+tools/
+一键生成授权码.bat
+一键发布新版本.bat
